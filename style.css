@@ -5321,3 +5321,37 @@ button.ref-chip:hover {
     max-width: none;
   }
 }
+
+/* Keterangan sumber di bawah kartu sumber: dokumen, pemilik, versi, masa berlaku. */
+.ref-meta {
+  margin: 6px 0 2px;
+  display: grid;
+  gap: 2px;
+}
+.ref-meta div {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.ref-meta dt {
+  color: var(--faint);
+}
+.ref-meta dd {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.details-box {
+  max-width: 560px;
+}
+.details-grid {
+  padding: 4px 24px 8px;
+}
+@media (max-width: 520px) {
+  .ref-meta div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

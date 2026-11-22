@@ -1383,6 +1383,12 @@ export function createOwner({ api, getAccount, showToast, openViewer, authHeader
         actions.append(validate);
       }
       if (!doc.bundled && (isAdmin() || (canUpload() && doc.uploadedBy === getAccount()?.email))) {
+        const edit = make("button", "link", "Ubah");
+        edit.type = "button";
+        edit.title = "Ubah nomor, masa berlaku, tanggal berlaku, dan deskripsi dokumen.";
+        edit.addEventListener("click", () => openDetails(root, doc));
+        actions.append(edit);
+
         const remove = make("button", "link danger", "Hapus");
         remove.type = "button";
         remove.addEventListener("click", () => {
@@ -1469,8 +1475,101 @@ export function createOwner({ api, getAccount, showToast, openViewer, authHeader
     }
   }
 
+  /** Ubah nomor, masa berlaku, tanggal berlaku, dan deskripsi dokumen yang sudah ada (bukan dokumen bawaan). */
+  function openDetails(root, doc) {
+    const dialog = make("div", "modal");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "details-title");
+    const scrim = make("div", "modal-scrim");
+    const box = make("form", "modal-box upload-box details-box");
+    box.noValidate = true;
+    dialog.append(scrim, box);
+
+    const close = () => {
+      dialog.remove();
+      document.removeEventListener("keydown", onKey);
+    };
+    function onKey(event) {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", close);
+
+    const head = make("div", "upload-head");
+    const titles = make("div", "upload-titles");
+    const title = make("h2", "", "Ubah Detail Dokumen");
+    title.id = "details-title";
+    titles.append(title, make("p", "", doc.title));
+    const closeButton = make("button", "icon-btn");
+    closeButton.type = "button";
+    closeButton.setAttribute("aria-label", "Tutup");
+    closeButton.append(icon("close"));
+    closeButton.addEventListener("click", close);
+    head.append(titles, closeButton);
+
+    const grid = make("div", "upload-grid details-grid");
+    const field = (label, { tag = "input", type = "text", value = "", required = false, span = 2, max = 160 } = {}) => {
+      const wrap = make("label", `upload-field span-${span}`);
+      const text = make("span", "upload-label", label);
+      if (required) text.append(make("b", "", " *"));
+      const input = tag === "textarea" ? make("textarea") : make("input");
+      if (tag === "input") input.type = type;
+      if (tag === "textarea") input.rows = 3;
+      input.maxLength = max;
+      input.value = value;
+      wrap.append(text, input);
+      grid.append(wrap);
+      return input;
+    };
+    const referenceInput = field("Nomor Surat / SK Resmi", { value: doc.reference ?? "", span: 1 });
+    const periodInput = field("Masa Berlaku", { value: doc.period ?? "", required: true, span: 1, max: 120 });
+    const dateInput = field("Tanggal Berlaku", { type: "date", value: doc.effectiveDate ?? "", span: 1 });
+    const descInput = field("Deskripsi / Singkat Dokumen", { tag: "textarea", value: doc.description ?? "", max: 500 });
+
+    const message = make("p", "modal-message");
+    message.setAttribute("role", "status");
+    message.hidden = true;
+    const footer = make("div", "upload-foot");
+    const cancel = make("button", "btn upload-cancel", "Batal");
+    cancel.type = "button";
+    cancel.addEventListener("click", close);
+    const save = make("button", "btn-primary upload-submit", "Simpan");
+    save.type = "submit";
+    footer.append(make("p", "upload-note", "Perubahan dicatat di log audit."), cancel, save);
+
+    box.append(head, grid, message, footer);
+    document.body.append(dialog);
+    periodInput.focus();
+
+    box.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!periodInput.value.trim()) {
+        message.hidden = false;
+        message.textContent = "Masa berlaku wajib diisi.";
+        return;
+      }
+      save.disabled = true;
+      try {
+        await api(`/admin/documents/${doc.id}/details`, {
+          method: "POST",
+          body: JSON.stringify({ reference: referenceInput.value, period: periodInput.value, effectiveDate: dateInput.value, description: descInput.value }),
+        });
+        showToast("Detail dokumen diperbarui.");
+        close();
+        renderKnowledgeBase(root);
+      } catch (error) {
+        console.warn("Ubah detail gagal:", error);
+        message.hidden = false;
+        message.textContent = error.status === 400 ? error.message : error.status === 403 ? "Peranmu tidak berwenang mengubah dokumen ini." : "Gagal menyimpan. Coba lagi.";
+        save.disabled = false;
+      }
+    });
+  }
+
   const ACTION_LABELS = {
     unggah: "mengunggah",
+    "ubah-detail": "mengubah detail dokumen",
     "unggah-berkas": "menyimpan berkas",
     validasi: "memvalidasi",
     "rag-aktif": "menyalakan RAG",

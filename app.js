@@ -645,6 +645,27 @@ function fileResults(ids) {
   return list;
 }
 
+/**
+ * Keterangan sumber: identitas (nomor), pemilik, versi (tanggal pembaruan), dan masa berlakunya.
+ * Hanya baris yang datanya ada yang ditampilkan.
+ */
+function sourceMeta({ reference, owner, updatedAt, valid }) {
+  const dl = make("dl", "ref-meta");
+  const rows = [
+    ["Identitas", reference],
+    ["Pemilik", owner],
+    ["Versi", updatedAt ? `Diperbarui ${updatedAt}` : ""],
+    ["Masa berlaku", valid],
+  ];
+  for (const [label, value] of rows) {
+    if (!value) continue;
+    const row = make("div");
+    row.append(make("dt", "", label), make("dd", "", value));
+    dl.append(row);
+  }
+  return dl;
+}
+
 function renderReferences(entry, parent, served = null, many = []) {
   // Beberapa dokumen: semuanya ditampilkan, yang terbaru paling atas dan bertanda.
   if (many?.length > 1 || many?.some((item) => item.related)) return renderManyReferences(entry, parent, many);
@@ -667,6 +688,9 @@ function renderReferences(entry, parent, served = null, many = []) {
     list.append(chip);
   }
   box.append(list);
+  if (entry) {
+    box.append(sourceMeta({ reference: entry.sourceRef || citation?.document?.reference, owner: entry.sourceOwner || citation?.document?.owner, updatedAt: entry.updatedAt, valid: entry.validPeriod || citation?.document?.period }));
+  }
 
   if (!citation) box.append(make("p", "ref-note", "Dokumen ini belum bisa dibuka di SAPA."));
   box.append(make("p", "ref-note escalation-note", contactNote(entry)));
@@ -705,6 +729,7 @@ function renderManyReferences(entry, parent, allCitations) {
     if (item.updatedAt) head.append(make("span", "ref-date", item.updatedAt));
     if (head.children.length) row.append(head);
     row.append(sourceChip(item));
+    row.append(sourceMeta({ reference: item.document.reference, owner: item.document.owner, updatedAt: item.updatedAt, valid: item.document.period }));
     list.append(row);
   }
   box.append(list);
@@ -726,6 +751,7 @@ function renderManyReferences(entry, parent, allCitations) {
     for (const item of related) {
       const row = make("div", "ref-row");
       row.append(sourceChip(item));
+      row.append(sourceMeta({ reference: item.document.reference, owner: item.document.owner, updatedAt: item.updatedAt, valid: item.document.period }));
       more.append(row);
     }
     box.append(more);
@@ -1707,8 +1733,13 @@ function writeLocalSeen(set) {
 }
 
 function readSeen() {
-  const ids = readLocalSeen();
-  if (state.account && serverSeen) for (const id of serverSeen) if (documents[id]) ids.add(id);
+  // Urutan = dari yang paling lama dicari ke yang terbaru. Daftar server datang terbaru dulu, jadi dibalik.
+  const ids = new Set();
+  if (state.account && serverSeen) for (const id of [...serverSeen].reverse()) if (documents[id]) ids.add(id);
+  for (const id of readLocalSeen()) {
+    ids.delete(id);
+    ids.add(id);
+  }
   return ids;
 }
 
@@ -1730,7 +1761,10 @@ function markSeen(...found) {
   if (!ids.length) return;
   const local = readLocalSeen();
   const fresh = ids.filter((id) => !local.has(id) && !serverSeen?.has(id));
-  for (const id of ids) local.add(id);
+  for (const id of ids) {
+    local.delete(id); // dicari lagi = paling baru: dipindah ke akhir
+    local.add(id);
+  }
   writeLocalSeen(local);
   if (state.account && fresh.length) {
     serverSeen ??= new Set();
@@ -1783,19 +1817,18 @@ function writeFavorites(set) {
   }
 }
 
-const STAFF_TABS = [
+// Pengelola: Disarankan dan Semua memuat semua berkas. Pengguna biasa: Semua = berkas yang sudah dicari,
+// Disarankan = enam yang terakhir dicari. Filter dan tampilannya sama.
+const FILE_TABS = [
   ["suggested", "Disarankan"],
   ["favorites", "Favorit"],
   ["all", "Semua"],
 ];
-const USER_TABS = [
-  ["all", "Sudah dicari"],
-  ["favorites", "Favorit"],
-];
+const RECENT_SUGGESTED = 6;
 
 function renderFilesTabs() {
   refs.filesTabs.replaceChildren();
-  const tabs = isStaff() ? STAFF_TABS : USER_TABS;
+  const tabs = FILE_TABS;
   if (!tabs.some(([id]) => id === state.filesTab)) state.filesTab = tabs[0][0];
   for (const [id, label] of tabs) {
     const tab = make("button", "tab", label);
@@ -1861,6 +1894,10 @@ function renderFiles() {
   if (!isStaff()) {
     const seen = readSeen();
     list = list.filter(([id]) => seen.has(id));
+    if (state.filesTab === "suggested") {
+      const recent = new Set([...seen].slice(-RECENT_SUGGESTED));
+      list = list.filter(([id]) => recent.has(id));
+    }
   }
   if (state.filesTab === "favorites") list = list.filter(([id]) => favorites.has(id));
   if (term) {

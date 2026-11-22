@@ -10,6 +10,7 @@ import { authenticate, can, roleOf, touchStaffSession } from "./auth.js";
 import {
   audit,
   CATEGORIES,
+  checkDetails,
   checkUpload,
   createDocument,
   deleteDocument,
@@ -23,6 +24,7 @@ import {
   replacePassages,
   setFile,
   setRag,
+  updateDocumentDetails,
   validateDocument,
 } from "./documents.js";
 import { suggestDocumentFields } from "./document-suggest.js";
@@ -198,7 +200,7 @@ export async function handleAdmin(request, env, cors, path) {
     return json({ ...created, warnings: check.warnings }, { status: 201, headers });
   }
 
-  const match = /^\/admin\/documents\/([\w-]+)(?:\/(file|validate|rag|expire|reprocess))?$/.exec(path);
+  const match = /^\/admin\/documents\/([\w-]+)(?:\/(file|validate|rag|expire|reprocess|details))?$/.exec(path);
   if (!match) return json({ error: "Rute tidak dikenal" }, { status: 404, headers });
   const [, id, action] = match;
 
@@ -240,6 +242,29 @@ export async function handleAdmin(request, env, cors, path) {
     const result = await replacePassages(db, user.email, id, Array.isArray(body?.passages) ? body.passages : []);
     if (!result.ok) return json({ error: result.errors.join(" ") }, { status: 400, headers });
     return json(result, { headers });
+  }
+
+  if (action === "details" && method === "POST") {
+    const mine = doc.uploadedBy === user.email;
+    if (!can(assignment, "manage") && !(can(assignment, "upload") && mine)) {
+      return json({ error: "Tidak berwenang mengubah dokumen ini" }, { status: 403, headers });
+    }
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "Body harus JSON" }, { status: 400, headers });
+    }
+    const check = checkDetails(body);
+    if (!check.ok) return json({ error: check.errors.join(" ") }, { status: 400, headers });
+    const result = await updateDocumentDetails(db, user.email, id, check.value);
+    if (!result.ok) {
+      return json(
+        { error: result.reason === "bawaan" ? "Dokumen bawaan tidak bisa diubah" : "Tidak ditemukan" },
+        { status: result.reason === "bawaan" ? 400 : 404, headers },
+      );
+    }
+    return json({ ok: true }, { headers });
   }
 
   if (action === "validate" && method === "POST") {

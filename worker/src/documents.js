@@ -341,6 +341,39 @@ export async function expireDocument(db, actor, id) {
   return true;
 }
 
+/** Isian yang boleh diubah pada dokumen yang sudah ada: nomor, masa berlaku, tanggal berlaku, dan deskripsi. */
+export function checkDetails(body) {
+  const errors = [];
+  const text = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+  const reference = text(body?.reference, 160);
+  const period = text(body?.period, 120);
+  const description = text(body?.description, 500);
+  const effectiveDate = text(body?.effectiveDate, 10);
+  if (effectiveDate && (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(effectiveDate)))) {
+    errors.push("Tanggal berlaku tidak sah.");
+  }
+  if (!period) errors.push("Masa berlaku wajib diisi.");
+  return { ok: errors.length === 0, errors, value: { reference, period, description, effectiveDate: effectiveDate || null } };
+}
+
+/** Ubah nomor, masa berlaku, tanggal berlaku, dan deskripsi dokumen unggahan. Dokumen bawaan tidak bisa diubah. */
+export async function updateDocumentDetails(db, actor, id, value) {
+  const doc = await getDocument(db, id);
+  if (!doc) return { ok: false, reason: "tidak-ada" };
+  if (doc.bundled) return { ok: false, reason: "bawaan" };
+  await db
+    .prepare(
+      `UPDATE documents SET reference = COALESCE(NULLIF(?, ''), reference), period = ?, effective_date = ?, description = ?,
+              updated_at = datetime('now') WHERE id = ?`,
+    )
+    .bind(value.reference, value.period, value.effectiveDate, value.description || null, id)
+    .run();
+  await audit(db, actor, "ubah-detail", id, `Masa berlaku: ${value.period}`);
+  clearDocumentCache();
+  return { ok: true };
+}
+
 /** Hapus dokumen unggahan beserta teksnya. Dokumen bawaan tidak bisa dihapus dari sini. */
 export async function deleteDocument(db, actor, id) {
   const doc = await getDocument(db, id);

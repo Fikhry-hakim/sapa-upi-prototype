@@ -289,3 +289,22 @@ test("an unreachable server opens the login gate but keeps the sign-in button", 
   assert.ok(!/state\.loginEnabled = false/.test(app), "loginEnabled also drives the sign-in button, so a failed check must not turn it off");
   assert.match(app, /state\.loginEnabled && !state\.serverDown/);
 });
+
+test("every source card shows identity, owner, version and validity", () => {
+  assert.match(app, /function sourceMeta/);
+  for (const label of ["Identitas", "Pemilik", "Versi", "Masa berlaku"]) assert.ok(app.includes(`"${label}"`), label);
+  assert.match(app, /sourceMeta\(\{ reference: entry\.sourceRef/);
+});
+
+test("Files offers All and Suggested to everyone, limited to searched files for readers", () => {
+  assert.match(app, /\["suggested", "Disarankan"\]/);
+  assert.match(app, /\["all", "Semua"\]/);
+  assert.match(app, /RECENT_SUGGESTED/);
+  assert.ok(!/USER_TABS|STAFF_TABS/.test(app));
+});
+
+test("existing uploaded documents can have their validity changed", async () => {
+  const owner = await readFile(new URL("../owner.js", import.meta.url), "utf8");
+  assert.match(owner, /function openDetails/);
+  assert.match(owner, /\/details`/);
+});
