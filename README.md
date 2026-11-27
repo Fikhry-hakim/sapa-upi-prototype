@@ -55,7 +55,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (328 tes, tanpa dependensi):
+Menjalankan pengujian (343 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -103,7 +103,7 @@ Satu pertanyaan punya batas total **20 detik** di Worker (browser menunggu 24 de
 
 ## Sumber jawaban
 
-Knowledge base berisi **87 topik kurasi** dari **18 dokumen resmi** (PDF di `dokumen/`) dan **15 template formulir** (`dokumen/template/`, 14 DOCX dan 1 PDF). Katalog dokumen, halaman kutipan tiap topik, dan metadata ada di `data/sources.js`.
+Knowledge base berisi **88 topik kurasi** dari **18 dokumen resmi** (PDF di `dokumen/`) dan **15 template formulir** (`dokumen/template/`, 14 DOCX dan 1 PDF). Katalog dokumen, halaman kutipan tiap topik, dan metadata ada di `data/sources.js`.
 
 | Kelompok | Contoh |
 | --- | --- |
@@ -175,7 +175,7 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 
 ## Batasan
 
-- Pencarian memakai kata kunci, belum semantik (*embedding*). Cukup untuk 87 topik; tidak untuk ratusan halaman PDF.
+- Pencarian memakai kata kunci, belum semantik (*embedding*). Cukup untuk 88 topik; tidak untuk ratusan halaman PDF.
 - Jawaban belum dievaluasi tenaga akademik dan bukan keputusan resmi. Keputusan resmi tetap pada program studi.
 - Belum ada integrasi SIAKAD, dan itu disengaja.
 - Gerbang login hanya di sisi browser; endpoint tanya di Worker masih bisa dipanggil langsung tanpa token.
@@ -208,6 +208,6 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 328 pengujian (node:test)
+├── tests/          # 343 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```

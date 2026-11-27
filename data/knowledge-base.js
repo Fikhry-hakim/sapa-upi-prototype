@@ -533,7 +533,7 @@ export const knowledgeBase = [
       "Berapa SKS pada transkrip untuk sidang?",
       "Bagaimana cara mendaftar ujian sidang skripsi?",
     ],
-    keywords: ["sidang", "daftar sidang", "persyaratan sidang", "ujian sidang", "berkas", "sias", "tesol", "turnitin"],
+    keywords: ["skor ptesol", "sidang", "daftar sidang", "persyaratan sidang", "ujian sidang", "berkas", "sias", "tesol", "turnitin"],
     lead: "Pendaftaran ujian sidang dilakukan melalui staf Prodi Bisnis Digital, lalu diteruskan ke bagian akademik. Pengajuan administrasi diakses melalui https://siak.upi.edu/sias. Persyaratannya:",
     points: [
       "3 eksemplar draf skripsi yang telah disahkan pembimbing dan ketua prodi.",
@@ -804,7 +804,7 @@ export const knowledgeBase = [
       "Berapa skor TESOL minimal?",
       "Apa saja syarat sidang jalur artikel?",
     ],
-    keywords: ["sidang artikel", "syarat sidang", "jalur artikel", "loa", "bimbingan", "tesol"],
+    keywords: ["skor ptesol", "sidang artikel", "syarat sidang", "jalur artikel", "loa", "bimbingan", "tesol"],
     lead: "Persyaratan ujian sidang bagi mahasiswa jalur artikel ilmiah:",
     points: [
       "3 eksemplar artikel yang telah diterbitkan, atau yang telah mendapat LoA beserta bukti bayar, dengan LoA divalidasi Tim Pertimbangan Skripsi.",
@@ -991,7 +991,7 @@ export const knowledgeBase = [
       "Berapa skor TESOL minimal?",
       "Apa saja syarat sidang jalur TTG?",
     ],
-    keywords: ["sidang ttg", "teknologi tepat guna", "syarat sidang", "laporan", "jurnal pengabdian"],
+    keywords: ["skor ptesol", "sidang ttg", "teknologi tepat guna", "syarat sidang", "laporan", "jurnal pengabdian"],
     lead: "Persyaratan ujian sidang jalur Teknologi Tepat Guna:",
     points: [
       "3 eksemplar Laporan Tugas Akhir TTG yang telah disahkan pembimbing dan ketua prodi.",
@@ -2312,6 +2312,31 @@ export const knowledgeBase = [
       "Edaran Direktur Kampus UPI Tasikmalaya Nomor 5572 Tahun 2025 mewajibkan mahasiswa S1: Tes Awal TOEFL (semester 1–2), Pelatihan Kewirausahaan (semester 3–4), Pelatihan KMD Pramuka (semester 3–4, khusus S1 PGSD), serta Tes Sertifikasi Kompetensi Internasional dan Tes TOEFL dan/atau Pelatihan Bahasa Inggris (semester 5–7). Program ini menjadi syarat ujian sidang dan penyelesaian studi.",
     escalation:
       "Hubungi Wakil Direktur Bidang Pendidikan, Kemahasiswaan dan Penjaminan Mutu Kampus UPI Tasikmalaya untuk jadwal tiap program.",
+    ...PPT_EDARAN,
+  },
+  {
+    id: "ptesol-skor-minimal",
+    category: "Kelulusan",
+    title: "Syarat sertifikat bahasa Inggris: skor PTESOL minimal 475 (Sosialisasi Syarat Kelulusan 2025)",
+    questions: ["Berapa skor PTESOL minimal untuk lulus?", "Apa syarat sertifikat bahasa Inggris untuk mahasiswa S1 non-Bahasa?"],
+    followUps: ["Apa saja program wajib mahasiswa S1?", "Apa syarat sidang jalur skripsi?"],
+    hints: ["Nilai minimal PTESOL berapa?", "Skor TOEFL ITP minimal berapa untuk lulus?"],
+    keywords: [
+      "ptesol", "skor ptesol", "skor tesol", "nilai ptesol", "sertifikat bahasa inggris", "kompetensi bahasa inggris",
+      "toefl itp", "ielts", "duolingo english test", "balai bahasa upi",
+    ],
+    lead: "Menurut materi Sosialisasi Syarat Kelulusan Mahasiswa (Tasikmalaya, 18 September 2025), mahasiswa sarjana program studi non-Bahasa wajib memiliki sertifikat kompetensi bahasa Inggris dengan skor minimal berikut:",
+    points: [
+      "PTESOL dari Balai Bahasa UPI: skor minimal 475.",
+      "Sebagai alternatif: TOEP 41, TOEFL ITP 459, TOEFL iBT 48, IELTS 5,5, atau Duolingo English Test (DET) 96.",
+      "Sertifikat harus divalidasi Balai Bahasa UPI.",
+      "Buku Panduan Penyelesaian Tugas Akhir (April 2023) masih menyebut skor TESOL minimal 400; materi sosialisasi September 2025 ini lebih baru.",
+    ],
+    closing: "Mau saya jelaskan syarat sidang jalur skripsi?",
+    answer:
+      "Untuk mahasiswa sarjana program studi non-Bahasa, skor PTESOL minimal 475 menurut materi Sosialisasi Syarat Kelulusan Mahasiswa (18 September 2025). Alternatifnya TOEP 41, TOEFL ITP 459, TOEFL iBT 48, IELTS 5,5, atau Duolingo English Test 96, dan sertifikatnya harus divalidasi Balai Bahasa UPI. Buku Panduan Tugas Akhir April 2023 menyebut angka 400; yang lebih baru adalah 475.",
+    escalation:
+      "Hubungi staf Program Studi Bisnis Digital atau Balai Bahasa UPI untuk validasi sertifikat bahasa Inggris.",
     ...PPT_EDARAN,
   },
   {

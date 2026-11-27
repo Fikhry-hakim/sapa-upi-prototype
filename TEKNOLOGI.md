@@ -156,7 +156,7 @@ Belum memakai *embedding* atau vector database. Yang dipakai adalah skoring kata
 - **Dokumen terkait** ([`lib/source-set.js`](lib/source-set.js)) — di samping sumber utama, hingga 2 dokumen lain yang skornya dekat atau sepokok ditampilkan sebagai "Dokumen terkait"; kata umum (kriteria, syarat, penilaian) tidak cukup untuk dianggap sepokok.
 - **Dokumen unggahan** — kalau topik kurasi tidak ketemu, Worker mencari halaman dokumen yang sudah divalidasi lewat FTS5.
 
-Isi knowledge base: **87 topik kurasi**, **33 dokumen** (18 resmi berformat PDF, 15 template formulir: 14 DOCX dan 1 PDF), 67 istilah glosarium. Katalog dan halaman kutipan: `data/sources.js`.
+Isi knowledge base: **88 topik kurasi**, **33 dokumen** (18 resmi berformat PDF, 15 template formulir: 14 DOCX dan 1 PDF), 67 istilah glosarium. Katalog dan halaman kutipan: `data/sources.js`.
 
 Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Tidak akan cukup untuk ratusan halaman PDF** — lihat bagian 11.
 
@@ -228,7 +228,7 @@ Keduanya pada tier gratis.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): setiap push dan pull request menjalankan seluruh tes. Push ke `main` yang lulus men-deploy Worker otomatis, **kecuali** mengubah `worker/schema*.sql` (deploy dilewati dengan peringatan; migrasi dijalankan manual lebih dulu) atau secret Cloudflare belum dipasang.
 
-**Pengujian**: **328 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+**Pengujian**: **343 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
 
 ---
 
@@ -277,7 +277,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 ├── viewer.js                  # pembaca PDF dan DOCX di panel samping
 ├── config.js, theme-init.js   # alamat Worker, tema awal tanpa kilas
 ├── data/
-│   ├── knowledge-base.js      # 87 topik kurasi + cadangan offline browser
+│   ├── knowledge-base.js      # 88 topik kurasi + cadangan offline browser
 │   └── sources.js             # katalog 33 dokumen + halaman rujukan tiap topik
 ├── dokumen/                   # 18 PDF resmi; dokumen/template/ berisi 15 template formulir
 ├── assets/                    # maskot, ikon, font, sampul dokumen
@@ -300,7 +300,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │       ├── admin.js, documents.js, events.js, feedback.js
 │       └── history.js, shares.js, seen-documents.js, knowledge-store.js
 ├── .github/workflows/ci.yml   # tes di setiap push, deploy Worker otomatis
-└── tests/                     # 328 pengujian
+└── tests/                     # 343 pengujian
 ```
 
 Sekitar 17.500 baris kode JavaScript, 117 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).

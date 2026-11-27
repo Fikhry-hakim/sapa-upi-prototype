@@ -325,3 +325,28 @@ test("magang questions are answered from the Buku Magang topics, not the MSIB ci
   assert.equal(top("laporan msib"), "msib-laporan-akhir");
   assert.equal(top("kewajiban magang msib"), "msib-laporan-akhir");
 });
+
+test("PTESOL questions are answered from the 2025 graduation briefing (475), with the older 400 guide shown as the earlier source", async () => {
+  const { searchKnowledgeBase } = await import("../lib/search.js");
+  const { knowledgeBase } = await import("../data/knowledge-base.js");
+  const { sourceSet } = await import("../lib/source-set.js");
+  for (const q of ["nilai minimal PTESOL", "berapa skor ptesol minimal", "skor tesol minimal", "toefl itp minimal berapa"]) {
+    const result = searchKnowledgeBase(q, knowledgeBase);
+    assert.equal(result.best.entry.id, "ptesol-skor-minimal", q);
+  }
+  const q = "nilai minimal PTESOL";
+  const ranked = [searchKnowledgeBase(q, knowledgeBase).best, ...searchKnowledgeBase(q, knowledgeBase).alternatives].filter(Boolean);
+  const sources = sourceSet(ranked.slice(0, 3).map((m) => m.entry), "", q);
+  assert.equal(sources[0].entry.id, "ptesol-skor-minimal");
+  assert.equal(sources[0].newest, true);
+  assert.ok(sources.length >= 2, "the older 400 guide stays visible as the earlier document");
+  // Pertanyaan syarat sidang biasa tidak terseret ke topik bahasa Inggris.
+  assert.equal(searchKnowledgeBase("apa syarat sidang skripsi", knowledgeBase).best.entry.id, "sidang-syarat-skripsi");
+});
+
+test("the PTESOL entry states the 475 minimum and the alternatives from the slide", async () => {
+  const { knowledgeBase } = await import("../data/knowledge-base.js");
+  const entry = knowledgeBase.find((item) => item.id === "ptesol-skor-minimal");
+  const text = [entry.lead, ...entry.points, entry.answer].join(" ");
+  for (const fact of ["475", "TOEP 41", "TOEFL ITP 459", "TOEFL iBT 48", "IELTS 5,5", "Duolingo English Test 96", "Balai Bahasa UPI"]) assert.ok(text.includes(fact), fact);
+});

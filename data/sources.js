@@ -331,6 +331,8 @@ export const citations = {
 
   "pelatihan-kewirausahaan": { page: 5, highlight: "Imbauan Pelatihan Kewirausahaan" },
   "edaran-5572-program-wajib": { page: 5, highlight: "PENGATURAN PELAKSANAAN PROGRAM WAJIB" },
+  // Tabel skor bahasa Inggris ada pada gambar di slide 3; judul slide itulah yang bisa disorot.
+  "ptesol-skor-minimal": { page: 3, highlight: "SYARAT KELULUSAN" },
   "pedoman-ta-jenis-s1": { page: 16, highlight: "Skripsi merupakan tugas akhir mahasiswa program sarjana" },
   "pedoman-ta-produk-bisnis": { page: 35, highlight: "Persyaratan Proyek Produk Bisnis" },
   "pedoman-ta-portofolio-prestasi": { page: 38, highlight: "Portofolio Pencapaian Prestasi dinyatakan memiliki kelayakan" },
