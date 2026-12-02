@@ -56,7 +56,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (352 tes, tanpa dependensi):
+Menjalankan pengujian (358 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -187,7 +187,7 @@ curl -X POST http://localhost:8799/dev/reindex                                  
 npx wrangler vectorize info sapa-upi-passages                                        # vectorCount naik beberapa saat kemudian
 ```
 
-Rute `/dev/reindex` hanya ada bila Worker dijalankan dengan `--var REINDEX_ENABLED:true`; tidak ada di konfigurasi produksi. Mengindeks 409 halaman memakan sekitar 30 detik, dan Vectorize memprosesnya asinkron, jadi `vectorCount` baru penuh setelah satu-dua menit. Binding `VECTORIZE` ada di `worker/wrangler.toml`. Token API untuk CI deploy otomatis perlu izin **Vectorize** bila Worker di-deploy lewat GitHub Actions.
+Rute `/dev/reindex` hanya ada bila Worker dijalankan dengan `--var REINDEX_ENABLED:true`; tidak ada di konfigurasi produksi. Halaman yang kemiripannya di bawah 0,5 (cosine) dibuang: pertanyaan di luar akademik tidak dipaksa mendapat halaman terdekat. Mengindeks 409 halaman memakan sekitar 30 detik, dan Vectorize memprosesnya asinkron, jadi `vectorCount` baru penuh setelah satu-dua menit. Binding `VECTORIZE` ada di `worker/wrangler.toml`. Token API untuk CI deploy otomatis perlu izin **Vectorize** bila Worker di-deploy lewat GitHub Actions.
 
 ## Cara retrieval memilih topik
 
@@ -203,7 +203,7 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 ## Batasan
 
 - Topik kurasi (88) dicari dengan kata kunci; pencarian semantik (Vectorize) hanya untuk **isi halaman dokumen**, belum untuk topik kurasi. Pertanyaan parafrase yang tidak cocok ke topik mana pun tetap bisa ditemukan lewat halaman PDF.
-- **Halaman dokumen yang baru diunggah belum otomatis masuk indeks Vectorize**: sampai indeks diisi ulang (lihat di atas) ia hanya ditemukan lewat kata kunci.
+- Indeks Vectorize **diperbarui otomatis**: halaman dokumen yang diunggah atau diproses ulang langsung di-embed, dan vektornya dihapus saat dokumen dihapus. Gagal mengindeks tidak menggagalkan unggahan; halamannya tetap ditemukan lewat kata kunci. Pengisian ulang massal (`/dev/reindex`) hanya perlu untuk dokumen bawaan, misalnya setelah `index-passages.py` dijalankan lagi.
 - **Jalur isi penuh PDF hanya dicoba kalau tidak ada topik kurasi yang cocok sama sekali.** Kalau ada topik yang cocok lemah, Worker memakainya dan tidak mencari di halaman PDF, sehingga jawaban yang sebenarnya ada di PDF (misalnya "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". 
 - Jawaban belum dievaluasi tenaga akademik dan bukan keputusan resmi. Keputusan resmi tetap pada program studi.
 - Belum ada integrasi SIAKAD, dan itu disengaja.
@@ -237,6 +237,6 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 352 pengujian (node:test)
+├── tests/          # 358 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```

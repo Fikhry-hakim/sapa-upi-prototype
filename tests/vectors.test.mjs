@@ -94,3 +94,54 @@ test("passages found only by meaning are fetched and ranked together with keywor
   assert.ok(ids.includes("p:doc-b:5"), "a page only the embeddings found is included");
   assert.equal(ids[0], "p:doc-a:2", "the page both searches agree on ranks first");
 });
+
+import { readFile } from "node:fs/promises";
+import { indexDocument, removeDocumentVectors } from "../worker/src/vectors.js";
+
+function envWith(rows, extra = {}) {
+  const upserts = [];
+  const deleted = [];
+  const asked = [];
+  return {
+    upserts,
+    deleted,
+    asked,
+    env: {
+      AI: fakeAi(),
+      sapa_upi_kb: { prepare: () => ({ bind: (...args) => ({ all: async () => (asked.push(args), { results: rows }) }) }) },
+      VECTORIZE: { upsert: async (items) => upserts.push(...items), deleteByIds: async (ids) => deleted.push(...ids) },
+      ...extra,
+    },
+  };
+}
+
+test("a newly saved document is indexed on its own, from its own pages only", async () => {
+  const rows = [{ document_id: "surat-x", page: 1, body: "Isi surat", title: "Surat X" }, { document_id: "surat-x", page: 2, body: "Lanjutan", title: "Surat X" }];
+  const { env, upserts, asked } = envWith(rows);
+  assert.deepEqual(await indexDocument(env, "surat-x"), { indexed: 2 });
+  assert.deepEqual(asked[0], ["surat-x"], "only that document's pages are read");
+  assert.deepEqual(upserts.map((item) => item.id), ["p:surat-x:1", "p:surat-x:2"]);
+});
+
+test("indexing never breaks the upload: no binding is a no-op and a failure is reported, not thrown", async () => {
+  assert.deepEqual(await indexDocument({}, "x"), { indexed: 0, skipped: true });
+  assert.deepEqual(await indexDocument(envWith([]).env, ""), { indexed: 0, skipped: true });
+  const { env } = envWith([{ document_id: "d", page: 1, body: "b", title: "t" }], { AI: { run: async () => { throw new Error("quota") } } });
+  assert.deepEqual(await indexDocument(env, "d"), { indexed: 0, error: true });
+});
+
+test("deleting a document removes its vectors by the pages still recorded", async () => {
+  const { env, deleted } = envWith([{ page: 1 }, { page: 2 }, { page: 5 }]);
+  assert.deepEqual(await removeDocumentVectors(env, "surat-x"), { removed: 3 });
+  assert.deepEqual(deleted, ["p:surat-x:1", "p:surat-x:2", "p:surat-x:5"]);
+  assert.deepEqual(await removeDocumentVectors({ sapa_upi_kb: env.sapa_upi_kb }, "x"), { removed: 0, skipped: true });
+  const failing = { ...env, VECTORIZE: { deleteByIds: async () => { throw new Error("down") } } };
+  assert.deepEqual(await removeDocumentVectors(failing, "x"), { removed: 0, error: true });
+});
+
+test("the admin flows keep the vector index in step with the documents", async () => {
+  const admin = await readFile(new URL("../worker/src/admin.js", import.meta.url), "utf8");
+  assert.match(admin, /background\(ctx, indexDocument\(env, created\.id\)\)/, "upload indexes the new pages");
+  assert.match(admin, /background\(ctx, indexDocument\(env, id\)\)/, "reprocessing re-indexes");
+  assert.ok(admin.indexOf("removeDocumentVectors(env, id)") < admin.indexOf("await deleteDocument(db, user.email, id)"), "vectors go before the page rows they are named after");
+});

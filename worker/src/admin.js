@@ -28,6 +28,7 @@ import {
   validateDocument,
 } from "./documents.js";
 import { suggestDocumentFields } from "./document-suggest.js";
+import { indexDocument, removeDocumentVectors } from "./vectors.js";
 import { clientKey, hit } from "./rate-limit.js";
 import { feedbackSummary } from "./feedback.js";
 import { INTERACTION_PAGE_SIZE, listInteractions, outcomeTotals, summarize, topQuestions, windowFor } from "./events.js";
@@ -37,6 +38,13 @@ function json(body, { status = 200, headers = {} } = {}) {
     status,
     headers: { "content-type": "application/json", ...headers },
   });
+}
+
+/** Pekerjaan latar (mengindeks vektor): di belakang respons bila ada ctx, kalau tidak ditunggu. Tidak pernah melempar. */
+async function background(ctx, task) {
+  const safe = Promise.resolve(task).catch((error) => console.warn("latar:", String(error?.message ?? error).slice(0, 160)));
+  if (ctx?.waitUntil) ctx.waitUntil(safe);
+  else await safe;
 }
 
 /**
@@ -69,7 +77,7 @@ const PUBLIC_STATUSES = new Set(["ready"]);
 
 /* ------------------------------------------------------------ /admin/* */
 
-export async function handleAdmin(request, env, cors, path) {
+export async function handleAdmin(request, env, cors, path, ctx) {
   const db = env.sapa_upi_kb;
   const { staff, idle } = await staffFrom(db, request);
   const headers = cors;
@@ -197,6 +205,8 @@ export async function handleAdmin(request, env, cors, path) {
     }
 
     const created = await createDocument(db, user.email, check.value);
+    // Halaman dokumen langsung diindeks untuk pencarian semantik; gagal pun unggahan tetap berhasil.
+    await background(ctx, indexDocument(env, created.id));
     return json({ ...created, warnings: check.warnings }, { status: 201, headers });
   }
 
@@ -241,6 +251,7 @@ export async function handleAdmin(request, env, cors, path) {
     }
     const result = await replacePassages(db, user.email, id, Array.isArray(body?.passages) ? body.passages : []);
     if (!result.ok) return json({ error: result.errors.join(" ") }, { status: 400, headers });
+    await background(ctx, indexDocument(env, id));
     return json(result, { headers });
   }
 
@@ -297,6 +308,8 @@ export async function handleAdmin(request, env, cors, path) {
     if (!can(assignment, "manage") && !(can(assignment, "upload") && mine)) {
       return json({ error: "Tidak berwenang menghapus" }, { status: 403, headers });
     }
+    // Vektornya dihapus lebih dulu: id-nya disusun dari nomor halaman yang masih tercatat di tabel passages.
+    if (!doc.bundled) await removeDocumentVectors(env, id);
     const result = await deleteDocument(db, user.email, id);
     if (!result.ok) {
       return json(

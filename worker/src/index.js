@@ -40,6 +40,7 @@ import { createShare, listShares, readShare, revokeShare } from "./shares.js";
 import { answerCacheKey, readCachedAnswer, writeCachedAnswer } from "./answer-cache.js";
 import { handleTranscribe } from "./transcribe.js";
 import { indexPassages, semanticPassages } from "./vectors.js";
+import { isOutOfScopeAnswer } from "../../lib/chat-engine.js";
 import { clientKey, hit } from "./rate-limit.js";
 import { allowedDomains, consumeState, exchangeCode, isAllowedEmail, startLogin } from "./google-oidc.js";
 import {
@@ -359,6 +360,15 @@ async function handleAsk(request, env, cors, ctx) {
         top = settled.curated[0];
       }
     }
+    // Jawaban "di luar layanan": tidak ada dokumen yang menjadi dasarnya, walau pencarian tadi menemukan halaman
+    // yang kebetulan memuat kata yang sama. Tidak ada sumber, tidak ada topik, dan tercatat sebagai di luar cakupan.
+    if (isOutOfScopeAnswer(answer)) {
+      entries = [];
+      top = null;
+      fromPassage = false;
+      citation = null;
+      passageHits = [];
+    }
     note(false);
 
     const savedTo = await recordExchange(db, user, {
@@ -420,9 +430,20 @@ async function handleAsk(request, env, cors, ctx) {
  */
 function passageCitations(fromPassage, passageHits, entries, answer, question, scored) {
   const asCitation = (entry) => ({ entry, citation: entry.passage, updatedAt: entry.updatedAt ?? "", newest: false });
-  if (fromPassage) return passageHits.length > 1 ? passageHits.map((entry) => publicCitation(asCitation(entry))) : [];
+  if (fromPassage) return passageHits.length > 1 ? uniquePages(passageHits.map((entry) => publicCitation(asCitation(entry)))) : [];
   const base = citationsFor(entries, answer, question, scored);
-  return passageHits.length ? [...base, ...passageHits.map((entry) => publicCitation(asCitation(entry)))] : base;
+  return passageHits.length ? uniquePages([...base, ...passageHits.map((entry) => publicCitation(asCitation(entry)))]) : base;
+}
+
+/** Halaman yang sama dari dokumen yang sama tampil sekali, walau ditemukan lewat topik kurasi dan lewat pencarian isi. */
+function uniquePages(list) {
+  const seen = new Set();
+  return list.filter((item) => {
+    const key = `${item.documentId}:${item.page}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Bentuk rujukan yang dikirim ke browser untuk satu dokumen sumber. */
@@ -807,7 +828,7 @@ export default {
     if (path.startsWith("/auth/")) return handleAuth(request, env, cors, path);
     if (path.startsWith("/conversations")) return handleConversations(request, env, cors, path);
     if (path.startsWith("/share/")) return handlePublicShare(request, env, cors, path);
-    if (path.startsWith("/admin/")) return handleAdmin(request, env, cors, path);
+    if (path.startsWith("/admin/")) return handleAdmin(request, env, cors, path, ctx);
     if (path === "/documents" && request.method === "GET") return handlePublicDocuments(request, env, cors);
 
     const file = /^\/files\/([\w-]+)$/.exec(path);
@@ -823,6 +844,11 @@ export default {
     // Tidak ada di konfigurasi produksi, jadi rute ini tidak ada artinya di sana.
     if (path === "/dev/reindex" && request.method === "POST" && env.REINDEX_ENABLED === "true") {
       return json(await indexPassages(env), { headers: cors });
+    }
+    // Skor kemiripan mentah satu pertanyaan, untuk menentukan ambang. Sama: hanya di mode dev.
+    if (path === "/dev/semantic" && request.method === "POST" && env.REINDEX_ENABLED === "true") {
+      const q = new URL(request.url).searchParams.get("q") ?? "";
+      return json({ hits: await semanticPassages(env, q, { limit: 5, minScore: 0 }) }, { headers: cors });
     }
     return handleAsk(request, env, cors, ctx);
   },

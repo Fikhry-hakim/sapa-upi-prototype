@@ -86,3 +86,12 @@ test("the can't-answer options never point to a lecturer", () => {
   const response = createChatResponse("Di mana beli tiket konser?", knowledgeBase);
   assert.ok(response.escalationOptions.every((option) => !/dosen|kemahasiswaan|pembimbing/i.test(option)));
 });
+
+import { isOutOfScopeAnswer } from "../lib/chat-engine.js";
+
+test("scope explanations are recognised, plain not-found answers are not", () => {
+  assert.equal(isOutOfScopeAnswer("Maaf, itu di luar layanan SAPA UPI. Saya membantu informasi akademik Program Studi Bisnis Digital."), true);
+  assert.equal(isOutOfScopeAnswer("Maaf, hal itu di luar layanan SAPA UPI."), true);
+  assert.equal(isOutOfScopeAnswer("Maaf, saya belum menemukan jadwal libur di dokumen yang tersedia."), false);
+  assert.equal(isOutOfScopeAnswer("Masa studi maksimal 14 semester."), false);
+});

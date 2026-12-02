@@ -130,3 +130,9 @@ test("the answer decides which sources it rests on", () => {
   assert.deepEqual(settleContext([unrelated, curatedEntry], [pdfEntry], "Surat Edaran Nomor 48 Tahun 2026 dan Peraturan Rektor Nomor 38 Tahun 2026.").curated, [curatedEntry]);
   assert.equal(settleContext([curatedEntry], [], "apa saja").kind, "curated");
 });
+
+test("a document is recognised even when its title has brackets the answer leaves out", () => {
+  const ppt = { sourceRef: "Edaran Direktur Nomor 5572 Tahun 2025", sourceTitle: "Sosialisasi Syarat Kelulusan Mahasiswa (memuat Edaran Direktur Nomor 5572 Tahun 2025)" };
+  assert.equal(mentions("Skor minimal 475 menurut materi Sosialisasi Syarat Kelulusan Mahasiswa.", ppt), true);
+  assert.equal(mentions("Skor minimal 400 menurut Buku Panduan Penyelesaian Tugas Akhir.", ppt), false);
+});

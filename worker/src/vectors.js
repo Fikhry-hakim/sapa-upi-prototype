@@ -16,6 +16,8 @@ const EMBED_BATCH = 16;
 const MAX_EMBED_CHARS = 2000;
 const UPSERT_BATCH = 100;
 const RRF_K = 60;
+/** Kemiripan cosine minimum agar sebuah halaman dianggap berkaitan; di bawahnya pertanyaan dianggap tidak punya padanan. */
+export const MIN_SEMANTIC_SCORE = 0.5;
 
 /** Teks yang di-embed untuk sebuah halaman: judul dokumen memberi konteks, lalu awal halamannya. */
 export function passageEmbeddingText(title, body) {
@@ -55,14 +57,14 @@ export function fuseRankings(lists, limit) {
  * Halaman yang paling dekat maknanya dengan pertanyaan: [{ documentId, page }] urut dari yang terdekat.
  * Mengembalikan daftar kosong (tidak melempar) bila Vectorize atau Workers AI tidak tersedia.
  */
-export async function semanticPassages(env, question, { limit = 6 } = {}) {
+export async function semanticPassages(env, question, { limit = 6, minScore = MIN_SEMANTIC_SCORE } = {}) {
   if (!env?.VECTORIZE || !env?.AI || !String(question ?? "").trim()) return [];
   try {
     const [vector] = await embedTexts(env.AI, [String(question).slice(0, 500)]);
     const result = await env.VECTORIZE.query(vector, { topK: limit, returnMetadata: "all" });
     return (result?.matches ?? [])
       .map((match) => ({ documentId: match.metadata?.documentId, page: Number(match.metadata?.page), score: match.score }))
-      .filter((hit) => hit.documentId && Number.isInteger(hit.page));
+      .filter((hit) => hit.documentId && Number.isInteger(hit.page) && hit.score >= minScore);
   } catch (error) {
     console.warn("vectorize: pencarian semantik gagal —", String(error?.message ?? error).slice(0, 160));
     return [];
@@ -98,4 +100,58 @@ export async function indexPassages(env, { onProgress } = {}) {
     onProgress?.(indexed, results.length);
   }
   return { indexed, total: results.length };
+}
+
+/**
+ * Indeks satu dokumen: dipanggil otomatis setelah halaman sebuah dokumen disimpan (unggah, proses ulang).
+ * Halaman dokumen yang belum divalidasi ikut diindeks tanpa bahaya: pencarian menyaring hasilnya dengan
+ * `isUsable` saat membaca, jadi hanya dokumen yang tervalidasi dan RAG-nya menyala yang pernah dipakai menjawab.
+ * Tidak pernah melempar: gagal mengindeks tidak boleh menggagalkan unggahan, dan halamannya tetap
+ * ditemukan lewat kata kunci.
+ */
+export async function indexDocument(env, documentId) {
+  if (!env?.VECTORIZE || !env?.AI || !env?.sapa_upi_kb || !documentId) return { indexed: 0, skipped: true };
+  try {
+    const { results } = await env.sapa_upi_kb
+      .prepare(
+        `SELECT p.document_id, p.page, p.body, d.title
+           FROM passages p JOIN documents d ON d.id = p.document_id
+          WHERE p.document_id = ? ORDER BY p.page`,
+      )
+      .bind(documentId)
+      .all();
+    const rows = results ?? [];
+    for (let i = 0; i < rows.length; i += UPSERT_BATCH) {
+      const batch = rows.slice(i, i + UPSERT_BATCH);
+      const vectors = await embedTexts(env.AI, batch.map((row) => passageEmbeddingText(row.title, row.body)));
+      await env.VECTORIZE.upsert(
+        batch.map((row, index) => ({
+          id: passageVectorId(row.document_id, row.page),
+          values: vectors[index],
+          metadata: { documentId: row.document_id, page: row.page },
+        })),
+      );
+    }
+    return { indexed: rows.length };
+  } catch (error) {
+    console.warn("vectorize: gagal mengindeks dokumen —", documentId, String(error?.message ?? error).slice(0, 160));
+    return { indexed: 0, error: true };
+  }
+}
+
+/**
+ * Hapus vektor satu dokumen. Harus dipanggil SEBELUM halaman dokumennya dihapus dari tabel passages,
+ * karena id vektor disusun dari nomor halaman yang tercatat di sana. Tidak pernah melempar.
+ */
+export async function removeDocumentVectors(env, documentId) {
+  if (!env?.VECTORIZE || !env?.sapa_upi_kb || !documentId) return { removed: 0, skipped: true };
+  try {
+    const { results } = await env.sapa_upi_kb.prepare("SELECT page FROM passages WHERE document_id = ?").bind(documentId).all();
+    const ids = (results ?? []).map((row) => passageVectorId(documentId, row.page));
+    for (let i = 0; i < ids.length; i += UPSERT_BATCH) await env.VECTORIZE.deleteByIds(ids.slice(i, i + UPSERT_BATCH));
+    return { removed: ids.length };
+  } catch (error) {
+    console.warn("vectorize: gagal menghapus vektor —", documentId, String(error?.message ?? error).slice(0, 160));
+    return { removed: 0, error: true };
+  }
 }

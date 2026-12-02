@@ -1,6 +1,6 @@
 import { knowledgeBase } from "./data/knowledge-base.js";
 import { documents, citationFor, documentIdForFile } from "./data/sources.js";
-import { createChatResponse, isNotFoundAnswer } from "./lib/chat-engine.js";
+import { createChatResponse, isNotFoundAnswer, isOutOfScopeAnswer } from "./lib/chat-engine.js";
 import { clarifiedSentence, clarifyQuestion, isBullet, isExplainable, shouldNumber, splitSentences, stripBullet } from "./lib/clarify.js";
 import { API_URL } from "./config.js";
 import { createViewer } from "./viewer.js";
@@ -928,11 +928,15 @@ function fillCard(card, response, { feedback = false, question = "" } = {}) {
     // Jawaban "belum menemukan": topik yang tadi dicocokkan bukan dasar jawabannya, jadi kartu sumber dan
     // kontak khusus topik itu (mis. pembina kemahasiswaan) tidak ditampilkan. Hanya kontak umum prodi.
     const notFound = response.generated && isNotFoundAnswer(response.message);
-    if (!notFound && entry?.table) renderTable(entry.table, body);
-    if (notFound) renderContactOnly(body, null);
+    // Pertanyaan di luar akademik: bukan urusan staf prodi, jadi tanpa kartu sumber, kontak, maupun saran lanjutan.
+    const outOfScope = response.generated && isOutOfScopeAnswer(response.message);
+    if (!notFound && !outOfScope && entry?.table) renderTable(entry.table, body);
+    if (outOfScope) {
+      /* tidak ada yang ditampilkan di bawah penjelasan cakupan layanan */
+    } else if (notFound) renderContactOnly(body, null);
     else if (entry) renderReferences(entry, body, response.citation, response.citations);
     else renderContactOnly(body, null); // Gemini menjawab tanpa satu topik kurasi yang jelas — tetap wajib ada kontak.
-    followUps = notFound ? null : renderFollowUps(response.followUpQuestions);
+    followUps = notFound || outOfScope ? null : renderFollowUps(response.followUpQuestions);
     // Placeholder kotak ketik mengikuti topik yang sedang dibahas, bukan kalimat tetap.
     setSuggestedQuestion(suggestionFor(entry, question));
   } else if (response.type === "suggestions") {
