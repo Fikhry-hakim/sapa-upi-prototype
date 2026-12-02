@@ -15,6 +15,7 @@ Browser (GitHub Pages, JavaScript ES modules tanpa build)
 Cloudflare Worker "sapa-upi-api"
    ├─ permintaan berkas / daftar dokumen → dijawab dari katalog, tanpa model
    ├─ retrieval: IDF + stemming + glosarium → knowledge base di D1 (sapa-upi-kb)
+   ├─ isi dokumen: FTS5 (kata kunci) + Vectorize (makna) digabung, bila topik kurasi lemah
    ├─ Gemini menyusun jawaban, dibatasi konteks hasil retrieval
    └─ cache jawaban 12 jam di D1
    ▼
@@ -55,7 +56,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (344 tes, tanpa dependensi):
+Menjalankan pengujian (352 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -93,6 +94,8 @@ npm test
 | `GOOGLE_CLIENT_ID`, `OAUTH_REDIRECT_URI`, `APP_URL` | Konfigurasi masuk dengan Google. |
 | `ALLOWED_EMAIL_DOMAINS` | Domain email yang boleh masuk (baku `upi.edu`, subdomain ikut). |
 | `FLOOD_GATE` | Binding *rate limiting* awal (600 permintaan per menit per klien) sebelum menyentuh D1. |
+| `VECTORIZE` | Binding indeks Vectorize `sapa-upi-passages` (pencarian semantik halaman dokumen). Indeksnya harus dibuat dan diisi lebih dulu, lihat "Indeks Vectorize" di bawah; tanpa binding ini pencarian dokumen jalan dengan kata kunci saja. |
+| `AI` | Binding Workers AI: embedding `bge-m3` untuk Vectorize dan Whisper untuk dikte suara. |
 | `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET` | **Secret**, bukan var. Diisi lewat `wrangler secret put`. |
 
 Daftar model terbaru: https://ai.google.dev/gemini-api/docs/models. Kalau Worker tiba-tiba membalas galat, cek apakah modelnya masih tersedia.
@@ -172,6 +175,20 @@ cd worker && npx wrangler d1 execute sapa-upi-kb --remote --file=passages.sql
 
 Skrip membaca teks tiap halaman `dokumen/*.pdf` dan menghapus baris lama tiap dokumen sebelum memasukkan yang baru, jadi aman diulang setelah PDF berubah. Halaman tanpa lapisan teks (gambar pindaian) dilewati; Buku Magang dan Panduan Bebas Pustaka seluruhnya berupa gambar, dan slide PPT sosialisasi hanya sebagian, sehingga isinya hanya ada lewat topik kurasi. `passages.sql` dihasilkan dan tidak di-commit.
 
+### Indeks Vectorize (pencarian semantik)
+
+Dibuat sekali, lalu diisi dari tabel `passages` (jalankan **setelah** `passages.sql` dimuat, dan ulangi kapan pun isi `passages` berubah):
+
+```bash
+cd worker
+npx wrangler vectorize create sapa-upi-passages --dimensions=1024 --metric=cosine   # sekali saja
+npx wrangler dev --remote --port 8799 --var REINDEX_ENABLED:true                    # terminal 1
+curl -X POST http://localhost:8799/dev/reindex                                       # terminal 2
+npx wrangler vectorize info sapa-upi-passages                                        # vectorCount naik beberapa saat kemudian
+```
+
+Rute `/dev/reindex` hanya ada bila Worker dijalankan dengan `--var REINDEX_ENABLED:true`; tidak ada di konfigurasi produksi. Mengindeks 409 halaman memakan sekitar 30 detik, dan Vectorize memprosesnya asinkron, jadi `vectorCount` baru penuh setelah satu-dua menit. Binding `VECTORIZE` ada di `worker/wrangler.toml`. Token API untuk CI deploy otomatis perlu izin **Vectorize** bila Worker di-deploy lewat GitHub Actions.
+
 ## Cara retrieval memilih topik
 
 Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
@@ -181,12 +198,13 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 - **Stemming imbuhan** Indonesia, dan **glosarium** (`lib/glossary.js`) yang menambahkan singkatan atau kepanjangannya (TPTA, SKPI, SIMKATMAWA, dospem...).
 - **Cakupan pertanyaan**: topik yang menjawab seluruh pertanyaan menang atas yang hanya cocok di satu kata. Kalau beberapa topik sama kuat, pembaca diminta memilih.
 - **Dokumen terkait** (`lib/source-set.js`): dokumen lain dengan topik berperingkat dekat atau pokok sama (bukan sekadar kata umum seperti "kriteria") ditampilkan terpisah dari sumber utama.
-- **Isi penuh dokumen (jalur RAG kedua)**: kalau tidak ada topik kurasi yang cocok sama sekali, Worker mencari di teks per halaman dokumen lewat FTS5 (tabel `passages`) dan memberi halaman terbaik ke Gemini. Tabelnya berisi teks 404 halaman dari 16 PDF resmi (diisi oleh `worker/index-passages.py`, lihat di bawah) ditambah halaman dokumen yang diunggah pengelola. Kueri mencari kata dalam bentuk aslinya dan bentuk stemnya, tanpa kata tanya seperti "kapan" dan "berapa".
+- **Isi penuh dokumen (jalur RAG kedua)**: kalau tidak ada topik kurasi yang cocok sama sekali, Worker mencari di teks per halaman dokumen lewat FTS5 (tabel `passages`) dan memberi halaman terbaik ke Gemini. Tabelnya berisi teks 404 halaman dari 16 PDF resmi (diisi oleh `worker/index-passages.py`, lihat di bawah) ditambah halaman dokumen yang diunggah pengelola. Kueri mencari kata dalam bentuk aslinya dan bentuk stemnya, tanpa kata tanya seperti "kapan" dan "berapa". Hasil kata kunci digabung dengan hasil **pencarian semantik**: pertanyaan dan tiap halaman diubah menjadi vektor (model `@cf/baai/bge-m3` di Workers AI, 1024 dimensi) dan halaman dengan vektor terdekat dicari di **Cloudflare Vectorize**, lalu kedua daftar digabung dengan *reciprocal rank fusion*. Parafrase seperti "hukuman kalau menyontek" menemukan halaman "sanksi plagiat" yang kata-katanya berbeda. Kalau Vectorize atau Workers AI tidak terjangkau, pencarian jalan dengan kata kunci saja.
 
 ## Batasan
 
-- Pencarian memakai kata kunci, belum semantik (*embedding*). Cukup untuk 88 topik, tetapi kata yang berbeda dari teks dokumen bisa meleset.
-- **Jalur isi penuh PDF hanya dicoba kalau tidak ada topik kurasi yang cocok sama sekali.** Kalau ada topik yang cocok lemah, Worker memakainya dan tidak mencari di halaman PDF, sehingga jawaban yang sebenarnya ada di PDF (misalnya "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". Memakai halaman PDF juga saat bukti kurasi lemah adalah langkah berikutnya yang belum dikerjakan.
+- Topik kurasi (88) dicari dengan kata kunci; pencarian semantik (Vectorize) hanya untuk **isi halaman dokumen**, belum untuk topik kurasi. Pertanyaan parafrase yang tidak cocok ke topik mana pun tetap bisa ditemukan lewat halaman PDF.
+- **Halaman dokumen yang baru diunggah belum otomatis masuk indeks Vectorize**: sampai indeks diisi ulang (lihat di atas) ia hanya ditemukan lewat kata kunci.
+- **Jalur isi penuh PDF hanya dicoba kalau tidak ada topik kurasi yang cocok sama sekali.** Kalau ada topik yang cocok lemah, Worker memakainya dan tidak mencari di halaman PDF, sehingga jawaban yang sebenarnya ada di PDF (misalnya "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". 
 - Jawaban belum dievaluasi tenaga akademik dan bukan keputusan resmi. Keputusan resmi tetap pada program studi.
 - Belum ada integrasi SIAKAD, dan itu disengaja.
 - Gerbang login hanya di sisi browser; endpoint tanya di Worker masih bisa dipanggil langsung tanpa token.
@@ -219,6 +237,6 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 344 pengujian (node:test)
+├── tests/          # 352 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```

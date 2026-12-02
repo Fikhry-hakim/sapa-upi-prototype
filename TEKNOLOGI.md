@@ -37,12 +37,13 @@ Selain chat, ada **halaman pengelola** (Dashboard, Metrics, Knowledge Base, Uplo
    ▼
  Cloudflare Worker "sapa-upi-api"
    ├─ Katalog dokumen — permintaan berkas dan daftar dokumen, tanpa model (lib/doc-request.js)
-   ├─ Retrieval       — IDF + stemming + glosarium (lib/search.js)
+   ├─ Retrieval       — IDF + stemming + glosarium (lib/search.js); isi halaman dokumen: FTS5 + Vectorize
    ├─ Gemini API      — model utama, dibatasi konteks hasil retrieval, panggilan kedua bila lambat
    ├─ Cache jawaban   — D1, 12 jam, untuk pertanyaan mandiri yang sama
    ├─ Google OIDC     — login dengan akun @upi.edu (PKCE)
    ├─ Cloudflare D1   — akun, sesi, riwayat, dokumen, analitik, audit, tautan bagikan, cache
    ├─ Cloudflare KV   — berkas PDF yang diunggah admin (maks. 24 MB)
+   ├─ Vectorize      — vektor makna tiap halaman dokumen (1024 dimensi, cosine)
    └─ Workers AI      — Whisper untuk dikte suara; model cadangan jawaban tersedia tetapi mati
    ▼
  { answer, entry, citations (utama + terkait), followUps }
@@ -111,6 +112,7 @@ Menambah topik kurasi tidak perlu deploy: cukup `INSERT`. `data/knowledge-base.j
 | Model | `gemini-3.5-flash-lite`, `thinking_level: "low"`, `seed` tetap |
 | Model Gemini kedua (opsional) | `GEMINI_FALLBACK_MODEL`, kosong secara baku |
 | Dikte suara | Cloudflare Workers AI, `@cf/openai/whisper-large-v3-turbo` |
+| Embedding (pencarian semantik) | Cloudflare Workers AI, `@cf/baai/bge-m3` (multibahasa, 1024 dimensi), disimpan di Vectorize `sapa-upi-passages` |
 | Isian otomatis unggah dokumen | Gemini yang sama, satu panggilan per berkas, hanya teks 3 halaman awal |
 | Cadangan jawaban | Workers AI `@cf/meta/llama-3.1-8b-instruct-fp8`, **mati** (`AI_FALLBACK_ENABLED = "false"`) |
 | Autentikasi Gemini | Header `x-goog-api-key`, **secret** di Worker |
@@ -145,7 +147,7 @@ Prompt hanya memuat bagian glosarium yang disebut pertanyaan dan kutipan, bukan 
 
 ## 6. Retrieval dan sumber
 
-Belum memakai *embedding* atau vector database. Yang dipakai adalah skoring kata kunci buatan sendiri di [`lib/search.js`](lib/search.js):
+Topik kurasi dicari dengan skoring kata kunci buatan sendiri di [`lib/search.js`](lib/search.js):
 
 - **IDF** — kata yang ada di banyak topik berbobot kecil.
 - **Satu hitungan per field**, **istilah majemuk** ("tugas akhir" satu konsep), dan **stemming** imbuhan Indonesia.
@@ -155,10 +157,12 @@ Belum memakai *embedding* atau vector database. Yang dipakai adalah skoring kata
 - **Klik angka** — penjelasan satu kalimat dicari lewat isi kalimat itu, dengan topik jawaban yang sedang dibaca didahulukan.
 - **Dokumen terkait** ([`lib/source-set.js`](lib/source-set.js)) — di samping sumber utama, hingga 2 dokumen lain yang skornya dekat atau sepokok ditampilkan sebagai "Dokumen terkait"; kata umum (kriteria, syarat, penilaian) tidak cukup untuk dianggap sepokok.
 - **Isi penuh dokumen (jalur RAG kedua)** — kalau topik kurasi tidak ketemu sama sekali, Worker mencari di teks per halaman lewat FTS5 (`passages`, peringkat BM25) dan memberi maksimal 3 halaman terbaik ke Gemini; kutipan membuka halaman itu dan menyorot kalimat pembukanya. Isinya: teks 404 dari 453 halaman PDF resmi, dibaca dengan `pypdf` oleh `worker/index-passages.py` (halaman tanpa lapisan teks dilewati), ditambah halaman dokumen yang diunggah dan divalidasi pengelola. Kueri FTS (`ftsQuery`) mencari kata dalam bentuk aslinya dan bentuk stemnya (teks dokumen tidak di-stem, jadi hanya stem seperti "mester" tidak akan menemukan "semester") dan membuang kata tanya ("kapan", "berapa"); tiap suku dibungkus tanda kutip dan hanya berisi huruf dan angka, jadi masukan tidak bisa menyisipkan operator FTS. Uji lokal 11 pertanyaan nyata: halaman yang tepat muncul di tiga teratas pada kebanyakan pertanyaan tanggal dan aturan, dengan satu pengecualian ("libur semester ganjil") yang menunjukkan batas pencarian kata kunci.
+- **Pencarian semantik (Cloudflare Vectorize)** — tiap halaman dokumen di-embed dengan `@cf/baai/bge-m3` (judul dokumen ditambahkan sebagai konteks, teks dipotong 2.000 karakter) dan disimpan di indeks `sapa-upi-passages` (`worker/src/vectors.js`, binding `VECTORIZE`). Saat pertanyaan masuk, pertanyaannya di-embed dan 6 halaman terdekat diambil, lalu **digabung dengan hasil FTS5 lewat reciprocal rank fusion** (`fuseRankings`; tidak butuh skor yang sebanding): halaman yang tinggi di kedua daftar naik, dan halaman yang hanya ditemukan secara semantik ikut masuk. Kata kunci tetap penting untuk nomor, singkatan, dan nama diri; embedding menolong parafrase. Gagal-ke-aman: tanpa binding atau bila Workers AI/Vectorize gagal, `semanticPassages` mengembalikan daftar kosong dan pencarian jalan dengan FTS5 saja. Indeks diisi lewat rute `/dev/reindex` yang hanya aktif dengan `--var REINDEX_ENABLED:true`. Uji terhadap data produksi: "bolehkah mahasiswa mengambil kuliah di kampus lain" (sebelumnya "belum menemukan") kini menemukan Peraturan Rektor 38 hal. 28, dan "hukuman kalau menyontek karya orang lain" menemukan Pedoman Karya Ilmiah hal. 63.
+- **Topik kurasi yang lemah tidak menutup jalan ke isi PDF** — kalau hasil topik kurasi bukan satu topik yang jelas bersekor tinggi (≥ 120), dua halaman PDF terbaik ikut diberikan ke Gemini sebagai konteks tambahan. Dasar jawabannya ditentukan sesudah jawaban dibuat dari dokumen yang disebut di dalamnya (`settleContext`): hanya PDF, hanya topik, atau keduanya, dan topik yang tidak disebut tidak ditampilkan sebagai sumber. Karena itu Gemini diwajibkan menyebut judul atau nomor dokumen dasarnya satu kali.
 
 Isi knowledge base: **88 topik kurasi**, **33 dokumen** (18 resmi berformat PDF, 15 template formulir: 14 DOCX dan 1 PDF), 67 istilah glosarium. Katalog dan halaman kutipan: `data/sources.js`.
 
-Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Keterbatasan penting:** jalur isi penuh PDF hanya dicoba kalau tidak ada satu pun topik kurasi yang cocok. Topik yang cocok lemah mencegahnya, sehingga pertanyaan yang jawabannya ada di PDF (contoh: "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". Langkah berikutnya yang belum dikerjakan: ikut mencari di halaman PDF saat bukti kurasi lemah. Lihat juga bagian 11.
+Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Keterbatasan:** topik kurasi (88) tetap dicari dengan kata kunci, dan halaman dokumen yang baru diunggah belum otomatis masuk indeks Vectorize (sampai indeks diisi ulang ia hanya ditemukan lewat FTS5). Hasil semantik bergantung pada mutu embedding: kata kunci tetap dipakai berdampingan, bukan digantikan. Lihat juga bagian 11.
 
 ---
 
@@ -224,18 +228,19 @@ Satu modul [`owner.js`](owner.js); akses diatur lewat peran di `staff_roles`.
 | Backend | **Cloudflare Workers** | `npx wrangler deploy`, atau otomatis lewat CI |
 | Database | **Cloudflare D1** | `npx wrangler d1 execute ... --file` (manual, tanpa sistem migrasi berurutan) |
 | Berkas unggahan | **Cloudflare KV** | R2 masih kandidat, belum diaktifkan |
+| Vektor halaman dokumen | **Cloudflare Vectorize** (`sapa-upi-passages`) | Dibuat dengan `wrangler vectorize create`, diisi lewat `/dev/reindex` (mode dev); binding `VECTORIZE` di `wrangler.toml`. Token CI perlu izin Vectorize. |
 
 Keduanya pada tier gratis.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): setiap push dan pull request menjalankan seluruh tes. Push ke `main` yang lulus men-deploy Worker otomatis, **kecuali** mengubah `worker/schema*.sql` (deploy dilewati dengan peringatan; migrasi dijalankan manual lebih dulu) atau secret Cloudflare belum dipasang.
 
-**Pengujian**: **344 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+**Pengujian**: **352 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
 
 **Hasil UAT (formulir Google, 22 November 2026).** 32 responden, seluruhnya pengguna (mahasiswa atau dosen); belum ada pengelola yang mengisi, jadi Dashboard, Metrics, dan Knowledge Base belum diuji lewat formulir ini. Kemudahan penggunaan rata-rata **4,45 dari 5**. Dari 14 skenario pengguna hanya dua yang pernah dinilai Gagal (C5 informasi belum tersedia, F4 favorit), masing-masing oleh satu orang. Temuan yang berulang:
 
 | Temuan | Tanggapan |
 |---|---|
-| Sumber dokumen kurang banyak atau kurang lengkap (disebut sekitar sepuluh kali, termasuk kalender akademik) | Jalur RAG isi penuh PDF ditambahkan (bagian 6); dokumen baru dari prodi tetap dibutuhkan |
+| Sumber dokumen kurang banyak atau kurang lengkap (disebut sekitar sepuluh kali, termasuk kalender akademik) | Jalur RAG isi penuh PDF dengan pencarian kata kunci dan semantik (Vectorize) ditambahkan (bagian 6); dokumen baru dari prodi tetap dibutuhkan |
 | Pertanyaan di luar akademik tidak menjelaskan cakupan, dan malah diarahkan ke staf prodi | Jawaban cakupan layanan ditambahkan |
 | Informasi sumber (versi, masa berlaku) tidak terlihat | Kartu sumber memuat identitas, pemilik, versi, dan masa berlaku |
 | Bingung mencari filter dan cara memfavoritkan; riwayat chat hilang | Filter Disarankan, Favorit, Semua; riwayat kini tersimpan karena login wajib |
@@ -250,8 +255,8 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 
 | Hal | Status |
 |---|---|
-| **Pencarian semantik (embedding)** | Belum ada. Diperlukan begitu dokumen bertambah banyak. Kandidat: Cloudflare Vectorize. |
-| **Halaman PDF saat bukti kurasi lemah** | Belum ada. Jalur isi penuh PDF hanya aktif bila tidak ada topik kurasi yang cocok; topik yang cocok lemah mencegahnya. Perlu ambang bukti dan cara menampilkan kutipannya yang benar sebelum dinyalakan. |
+| **Embedding untuk topik kurasi** | Vectorize baru dipakai untuk halaman dokumen. Topik kurasi (88) masih dicari dengan kata kunci. |
+| **Indeks Vectorize otomatis** | Halaman dokumen yang baru diunggah belum otomatis di-embed; indeks diisi ulang manual lewat `/dev/reindex`. Perlu langkah indeks di alur validasi. |
 | **Penguncian di sisi Worker** | Gerbang login hanya di browser; `/ask` masih bisa dipanggil langsung tanpa token. Perlu pemeriksaan token di Worker kalau ingin benar-benar tertutup. |
 | **Notifikasi email** | Belum ada penyedia email; tab Notifications di Settings disembunyikan. |
 | **Formulir login manual** | Disembunyikan sementara; hanya Google yang tersedia di layar masuk. |
@@ -306,15 +311,16 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │   ├── schema*.sql            # skema dasar dan migrasi
 │   ├── seed*.mjs              # knowledge-base.js / sources.js -> SQL
 │   ├── index-passages.py      # teks per halaman PDF resmi -> tabel passages (FTS5)
+│   └── (Vectorize: lihat src/vectors.js; indeks sapa-upi-passages)
 │   ├── check-gemini.mjs       # diagnostik koneksi Gemini (manual)
 │   └── src/
 │       ├── index.js                # HTTP, CORS, rute, alur tanya jawab
-│       ├── gemini.js, answer-cache.js, document-suggest.js, transcribe.js
+│       ├── gemini.js, answer-cache.js, document-suggest.js, transcribe.js, vectors.js
 │       ├── auth.js, google-oidc.js, password.js, rate-limit.js
 │       ├── admin.js, documents.js, events.js, feedback.js
 │       └── history.js, shares.js, seen-documents.js, knowledge-store.js
 ├── .github/workflows/ci.yml   # tes di setiap push, deploy Worker otomatis
-└── tests/                     # 344 pengujian
+└── tests/                     # 352 pengujian
 ```
 
 Sekitar 17.500 baris kode JavaScript, 117 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).

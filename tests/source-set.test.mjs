@@ -100,3 +100,33 @@ test("related documents come from other documents and never from generic words",
   assert.ok(!related("syarat magang").includes("magang-bisnis-digital"));
   assert.ok(related("syarat magang").length <= 2);
 });
+
+import { STRONG_CURATED_SCORE, isStrongCurated, settleContext } from "../lib/source-set.js";
+
+const curatedEntry = { id: "mk", sourceRef: "Surat Edaran Nomor 48 Tahun 2026", sourceTitle: "Surat Edaran Pembayaran UKT/BPP, Pengisian IRS dan Perwalian Daring" };
+const pdfEntry = { id: "p:perrek-38:18", sourceRef: "Peraturan Rektor Nomor 38 Tahun 2026", sourceTitle: "Peraturan Rektor UPI Nomor 38 Tahun 2026 tentang Penyelenggaraan Pendidikan" };
+
+test("a very strong curated match is left alone, a weak or ambiguous one is not", () => {
+  assert.equal(isStrongCurated("match", STRONG_CURATED_SCORE), true);
+  assert.equal(isStrongCurated("match", STRONG_CURATED_SCORE - 1), false);
+  assert.equal(isStrongCurated("ambiguous", 200), false);
+  assert.equal(isStrongCurated("match", null), false);
+});
+
+test("the answer decides which sources it rests on", () => {
+  // Jawaban menyebut hanya dokumen PDF: topik kurasi yang tadi cocok lemah tidak ditampilkan.
+  const fromPdf = settleContext([curatedEntry], [pdfEntry], "Satu SKS setara 45 jam menurut Peraturan Rektor Nomor 38 Tahun 2026.");
+  assert.equal(fromPdf.kind, "passage");
+  assert.deepEqual(fromPdf.passages, [pdfEntry]);
+  assert.deepEqual(fromPdf.curated, [], "the weak curated topic is not shown as a source");
+  // Jawaban tidak menyebut dokumen PDF: sumber tetap dari topik kurasi.
+  assert.equal(settleContext([curatedEntry], [pdfEntry], "Pembayaran UKT dibuka mulai Juli menurut Surat Edaran Nomor 48 Tahun 2026.").kind, "curated");
+  // Keduanya disebut: keduanya tampil.
+  const both = settleContext([curatedEntry], [pdfEntry], "Surat Edaran Nomor 48 Tahun 2026 dan Peraturan Rektor Nomor 38 Tahun 2026 mengatur hal ini.");
+  assert.equal(both.kind, "both");
+  assert.deepEqual(both.curated, [curatedEntry]);
+  // Dari tiga topik kurasi, hanya yang disebut jawaban yang jadi sumber.
+  const unrelated = { id: "x", sourceRef: "Pengumuman Nomor T-45", sourceTitle: "Pengumuman Artikel TTG Angkatan 2023" };
+  assert.deepEqual(settleContext([unrelated, curatedEntry], [pdfEntry], "Surat Edaran Nomor 48 Tahun 2026 dan Peraturan Rektor Nomor 38 Tahun 2026.").curated, [curatedEntry]);
+  assert.equal(settleContext([curatedEntry], [], "apa saja").kind, "curated");
+});

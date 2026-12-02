@@ -9,7 +9,7 @@ import { classifyOutcome, recordEvent } from "./events.js";
 import { addSeen, listSeen } from "./seen-documents.js";
 import { passageEntryFor, publicEntry, searchPassages, unusableFiles } from "./documents.js";
 import { citationFor } from "../../data/sources.js";
-import { relatedSources, sourceSet } from "../../lib/source-set.js";
+import { isStrongCurated, relatedSources, settleContext, sourceSet } from "../../lib/source-set.js";
 import { catalogDocuments, catalogMessage, fileRequestMessage, findRequestedDocuments, isCatalogQuestion } from "../../lib/doc-request.js";
 import { cleanHistory, contextQuery, mergeContext, needsContext, lastEntries, soundsLikeFollowUp, withAnchor } from "../../lib/followup.js";
 import {
@@ -39,6 +39,7 @@ import { checkFeedback, recordFeedback } from "./feedback.js";
 import { createShare, listShares, readShare, revokeShare } from "./shares.js";
 import { answerCacheKey, readCachedAnswer, writeCachedAnswer } from "./answer-cache.js";
 import { handleTranscribe } from "./transcribe.js";
+import { indexPassages, semanticPassages } from "./vectors.js";
 import { clientKey, hit } from "./rate-limit.js";
 import { allowedDomains, consumeState, exchangeCode, isAllowedEmail, startLogin } from "./google-oidc.js";
 import {
@@ -264,12 +265,24 @@ async function handleAsk(request, env, cors, ctx) {
     }
   }
   if (!entries.length && !scope) {
-    entries = await searchPassages(db, searchText, { limit: MAX_CONTEXT_ENTRIES, origin: new URL(request.url).origin });
+    const semantic = await semanticPassages(env, searchText, { limit: MAX_CONTEXT_ENTRIES * 3 });
+    entries = await searchPassages(db, searchText, { limit: MAX_CONTEXT_ENTRIES, origin: new URL(request.url).origin, semantic });
     fromPassage = entries.length > 0;
   }
 
-  const top = entries[0] ?? null;
-  const citation = fromPassage ? top.passage : null;
+  // Topik kurasi yang cocoknya lemah tidak boleh menutup jalan ke isi PDF: halaman terbaik ikut diberikan sebagai
+  // konteks tambahan, dan dasar jawabannya ditentukan sesudah jawaban dibuat (settleContext). Topik yang sangat
+  // kuat, klik-angka, dan pertanyaan yang dibatasi satu dokumen tetap seperti biasa.
+  let passageExtra = [];
+  if (!fromPassage && !clicked && !scope && entries.length && !isStrongCurated(evidence.status, evidence.score)) {
+    const semantic = await semanticPassages(env, searchText, { limit: 6 });
+    passageExtra = await searchPassages(db, searchText, { limit: 2, origin: new URL(request.url).origin, semantic });
+  }
+  const curatedEntries = entries;
+  const contextEntries = passageExtra.length ? [...entries, ...passageExtra] : entries;
+
+  let top = entries[0] ?? null;
+  let citation = fromPassage ? top.passage : null;
 
   /** Catat hasilnya di latar belakang, tanpa menunda jawaban. */
   const note = (failed) => {
@@ -300,7 +313,7 @@ async function handleAsk(request, env, cors, ctx) {
     // Pertanyaan yang sama dengan kutipan yang sama tidak perlu memanggil model lagi. Hanya untuk
     // pertanyaan mandiri: yang bergantung pada riwayat atau klik-angka selalu dijawab baru.
     const cacheable = !askedBefore && !clicked && !fromPassage && entries.length > 0;
-    const cacheKey = cacheable ? await answerCacheKey({ question, entries, lang }) : null;
+    const cacheKey = cacheable ? await answerCacheKey({ question, entries: contextEntries, lang }) : null;
     let answer = await readCachedAnswer(db, cacheKey);
 
     if (!answer) {
@@ -311,7 +324,7 @@ async function handleAsk(request, env, cors, ctx) {
       try {
         const geminiResult = await askWithFallback({
           question,
-          entries,
+          entries: contextEntries,
           lang,
           history: askedBefore ?? [],
           apiKey: env.GEMINI_API_KEY,
@@ -325,10 +338,26 @@ async function handleAsk(request, env, cors, ctx) {
         if (!aiBackup) throw geminiError;
         console.warn("gemini gagal, beralih ke Workers AI:", String(geminiError).slice(0, 200));
         const backupModel = env.AI_FALLBACK_MODEL || WORKERS_AI_MODEL;
-        answer = await askWorkersAI({ question, entries, lang, history: askedBefore ?? [], ai: env.AI, model: backupModel });
+        answer = await askWorkersAI({ question, entries: contextEntries, lang, history: askedBefore ?? [], ai: env.AI, model: backupModel });
         console.warn(`dijawab oleh cadangan ${backupModel}`);
       }
       if (cacheKey) ctx?.waitUntil?.(writeCachedAnswer(db, cacheKey, answer));
+    }
+
+    // Konteks gabungan: tentukan dasar jawaban dari dokumen yang disebutnya.
+    let passageHits = [];
+    if (passageExtra.length) {
+      const settled = settleContext(curatedEntries, passageExtra, answer);
+      passageHits = settled.passages;
+      if (settled.kind === "passage") {
+        entries = passageHits;
+        top = passageHits[0];
+        fromPassage = true;
+        citation = top.passage; // dipakai pencatatan log; di respons, beberapa halaman didaftar lewat citations
+      } else if (settled.kind === "both") {
+        entries = settled.curated;
+        top = settled.curated[0];
+      }
     }
     note(false);
 
@@ -353,8 +382,8 @@ async function handleAsk(request, env, cors, ctx) {
         followUps: top?.followUps ?? [],
         conversationId: savedTo,
         // Semua dokumen yang dipakai jawaban, yang terbaru lebih dulu dan bertanda `newest`.
-        citations: fromPassage ? [] : citationsFor(entries, answer, `${(askedBefore ?? []).map((turn) => turn.q).join(" ")} ${searchText}`, askedBefore || clicked ? null : found.scored),
-        citation: citation
+        citations: passageCitations(fromPassage, passageHits, entries, answer, `${(askedBefore ?? []).map((turn) => turn.q).join(" ")} ${searchText}`, askedBefore || clicked ? null : found.scored),
+        citation: citation && !(fromPassage && passageHits.length > 1)
           ? {
               documentId: citation.documentId,
               page: citation.page,
@@ -383,6 +412,17 @@ async function handleAsk(request, env, cors, ctx) {
       { status: 502, headers: cors },
     );
   }
+}
+
+/**
+ * Rujukan jawaban. Jawaban dari satu halaman PDF memakai `citation` (citations kosong); dari beberapa halaman PDF,
+ * semuanya didaftar; dari topik kurasi, himpunan sumber seperti biasa, ditambah halaman PDF yang ikut disebut.
+ */
+function passageCitations(fromPassage, passageHits, entries, answer, question, scored) {
+  const asCitation = (entry) => ({ entry, citation: entry.passage, updatedAt: entry.updatedAt ?? "", newest: false });
+  if (fromPassage) return passageHits.length > 1 ? passageHits.map((entry) => publicCitation(asCitation(entry))) : [];
+  const base = citationsFor(entries, answer, question, scored);
+  return passageHits.length ? [...base, ...passageHits.map((entry) => publicCitation(asCitation(entry)))] : base;
 }
 
 /** Bentuk rujukan yang dikirim ke browser untuk satu dokumen sumber. */
@@ -778,6 +818,12 @@ export default {
     }
     if (path === "/feedback") return handleFeedback(request, env, cors);
     if (path === "/transcribe") return handleTranscribe(request, env, cors, json);
+
+    // Pengindeksan vektor: hanya aktif bila Worker dijalankan dengan --var REINDEX_ENABLED:true (mode dev).
+    // Tidak ada di konfigurasi produksi, jadi rute ini tidak ada artinya di sana.
+    if (path === "/dev/reindex" && request.method === "POST" && env.REINDEX_ENABLED === "true") {
+      return json(await indexPassages(env), { headers: cors });
+    }
     return handleAsk(request, env, cors, ctx);
   },
 };

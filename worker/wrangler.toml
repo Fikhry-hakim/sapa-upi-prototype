@@ -49,6 +49,13 @@ database_id = "18387e08-06a8-4015-9c3c-9b1c54baaf8c"
 binding = "sapa_upi_files"
 id = "f36a335dd00842fbb809ff3875f1e459"
 
+# Pencarian semantik atas halaman dokumen: embedding dari Workers AI (bge-m3, 1024 dimensi) disimpan di
+# Vectorize. Dibuat sekali: npx wrangler vectorize create sapa-upi-passages --dimensions=1024 --metric=cosine
+# Diisi dengan rute /dev/reindex (hanya aktif bila dijalankan dengan --var REINDEX_ENABLED:true).
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "sapa-upi-passages"
+
 # Cadangan kalau Gemini timeout, kena kuota, atau diblokir per wilayah (Cloudflare Workers AI).
 # Dipakai otomatis; hapus blok ini untuk mematikannya.
 [ai]

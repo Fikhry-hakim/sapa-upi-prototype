@@ -10,6 +10,8 @@
  */
 
 import { normalizeText, queryTokens, stem } from "../../lib/search.js";
+import { documents as catalog } from "../../data/sources.js";
+import { fuseRankings } from "./vectors.js";
 
 export const STATUSES = ["ready", "validating", "parse_failed", "inactive", "expired"];
 
@@ -459,10 +461,11 @@ function toPassageEntry(doc, row, origin) {
     sourceTitle: doc.title,
     sourceOwner: doc.owner,
     validPeriod: doc.period,
-    updatedAt: doc.updatedAt,
+    // Tanggal versi dokumen: label dari katalog untuk dokumen bawaan; untuk unggahan, tanggal (tanpa jam) dokumen terakhir diubah.
+    updatedAt: catalog[doc.id]?.dateLabel ?? String(doc.updatedAt ?? "").slice(0, 10),
     sourceRef: doc.reference,
     sourceUrl: doc.file?.startsWith("/") ? `${origin}${doc.file}` : doc.file,
-    escalation: "Hubungi pengelola dokumen untuk memastikan isi dan masa berlakunya.",
+    escalation: "Hubungi staf Program Studi Bisnis Digital atau TPTA untuk memastikan isi dan masa berlaku dokumen ini.",
     passage: { documentId: doc.id, page: row.page, highlight: highlightFor(row.body), document: doc },
   };
 }
@@ -494,31 +497,51 @@ export async function passageEntryFor(db, topicId, { origin = "" } = {}) {
  * Halaman dokumen unggahan yang paling cocok dengan pertanyaan, dalam bentuk
  * topik sementara yang bisa dipakai pembangun prompt seperti topik biasa.
  */
-export async function searchPassages(db, question, { limit = 3, origin = "" } = {}) {
+export async function searchPassages(db, question, { limit = 3, origin = "", semantic = [] } = {}) {
   const match = ftsQuery(question);
-  if (!db || !match) return [];
+  if (!db || (!match && !semantic.length)) return [];
 
-  let rows;
-  try {
-    const result = await db
-      .prepare(
-        `SELECT document_id, page, body FROM passages
-          WHERE passages MATCH ? ORDER BY rank LIMIT ?`,
-      )
-      .bind(match, limit * 4)
-      .all();
-    rows = result.results ?? [];
-  } catch (error) {
-    console.warn("passages: pencarian gagal —", error.message);
-    return [];
+  let rows = [];
+  if (match) {
+    try {
+      const result = await db
+        .prepare(
+          `SELECT document_id, page, body FROM passages
+            WHERE passages MATCH ? ORDER BY rank LIMIT ?`,
+        )
+        .bind(match, limit * 4)
+        .all();
+      rows = result.results ?? [];
+    } catch (error) {
+      console.warn("passages: pencarian gagal —", error.message);
+    }
   }
-  if (!rows.length) return [];
+
+  // Hasil kata kunci (FTS5) digabung dengan hasil semantik (Vectorize) lewat reciprocal rank fusion.
+  const bodies = new Map(rows.map((row) => [`${row.document_id}:${row.page}`, row]));
+  const ftsKeys = rows.map((row) => `${row.document_id}:${row.page}`);
+  const semanticKeys = semantic.map((hit) => `${hit.documentId}:${hit.page}`);
+  const order = semanticKeys.length ? fuseRankings([ftsKeys, semanticKeys], limit * 4) : ftsKeys;
+
+  // Halaman yang hanya ditemukan secara semantik belum punya teksnya: ambil dari tabel.
+  for (const key of order) {
+    if (bodies.has(key)) continue;
+    const [documentId, page] = [key.slice(0, key.lastIndexOf(":")), Number(key.slice(key.lastIndexOf(":") + 1))];
+    try {
+      const row = await db.prepare("SELECT document_id, page, body FROM passages WHERE document_id = ? AND page = ?").bind(documentId, page).first();
+      if (row) bodies.set(key, row);
+    } catch (error) {
+      console.warn("passages: gagal mengambil halaman —", error.message);
+    }
+  }
+  const ordered = order.map((key) => bodies.get(key)).filter(Boolean);
+  if (!ordered.length) return [];
 
   const docs = new Map((await listDocuments(db)).filter(isUsable).map((doc) => [doc.id, doc]));
   const entries = [];
   const seen = new Set();
 
-  for (const row of rows) {
+  for (const row of ordered) {
     const doc = docs.get(row.document_id);
     const key = `${row.document_id}:${row.page}`;
     if (!doc || seen.has(key)) continue;
