@@ -463,3 +463,12 @@ test("an answer built from an uploaded document never carries staff emails to th
   assert.equal(publicEntry(entry).sourceTitle, "Pedoman Baru", "isi jawaban tidak boleh ikut hilang");
   assert.equal(publicEntry(null), null);
 });
+
+test("the full-text query searches the words as written, not only their stems, and skips question words", () => {
+  const q = ftsQuery("kapan libur semester ganjil");
+  assert.ok(q.includes('"semester"*'), "the page text is not stemmed, so the written form must be searched");
+  assert.ok(q.includes('"libur"*') && q.includes('"ganjil"*'));
+  assert.ok(!q.includes('"kapan"*'), "question words only dilute the ranking");
+  assert.ok(ftsQuery("berapa batas similaritas turnitin").includes('"turnitin"*'));
+  assert.equal(ftsQuery("kapan berapa bagaimana"), null);
+});

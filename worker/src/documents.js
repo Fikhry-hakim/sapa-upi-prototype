@@ -9,7 +9,7 @@
  *  - Setiap perubahan tercatat di log audit beserta siapa yang melakukannya.
  */
 
-import { queryTokens } from "../../lib/search.js";
+import { normalizeText, queryTokens, stem } from "../../lib/search.js";
 
 export const STATUSES = ["ready", "validating", "parse_failed", "inactive", "expired"];
 
@@ -396,10 +396,32 @@ export async function deleteDocument(db, actor, id) {
  * digabung dengan OR; kata di-stem sama seperti pada pencarian topik, jadi
  * "persyaratan" dan "syarat" bertemu.
  */
+/** Kata tanya dan pengisi yang tidak membedakan halaman mana pun; hanya mengencerkan peringkat. */
+const QUERY_FILLER = new Set(["kapan", "berapa", "bagaimana", "mengapa", "kenapa", "siapa", "dimana", "apakah", "adalah", "yang", "boleh", "bisa"]);
+const MAX_FTS_TERMS = 10;
+
+/**
+ * Kueri FTS5 dari sebuah pertanyaan. Tiap kata bermakna dicari dalam bentuk aslinya dan dalam bentuk
+ * stemnya: teks dokumen tidak di-stem, jadi hanya stem ("mester") tidak akan menemukan "semester".
+ * Setiap suku dibungkus tanda kutip dan hanya berisi huruf dan angka, sehingga masukan pengguna tidak
+ * bisa menyisipkan operator FTS.
+ */
 export function ftsQuery(question) {
-  const tokens = [...new Set(queryTokens(question))].filter((t) => t.length >= 3 && /^[a-z0-9_]+$/.test(t));
-  if (!tokens.length) return null;
-  return tokens.slice(0, 8).map((t) => `"${t}"*`).join(" OR ");
+  const meaningful = new Set(queryTokens(question));
+  if (!meaningful.size) return null;
+
+  const terms = [];
+  const add = (term) => {
+    if (term.length >= 3 && /^[a-z0-9_]+$/.test(term) && !terms.includes(term)) terms.push(term);
+  };
+  for (const word of normalizeText(question).split(" ")) {
+    if (word.length < 3 || QUERY_FILLER.has(word) || !meaningful.has(stem(word))) continue;
+    add(word);
+    const root = stem(word);
+    if (root !== word) add(root);
+  }
+  if (!terms.length) return null;
+  return terms.slice(0, MAX_FTS_TERMS).map((term) => `"${term}"*`).join(" OR ");
 }
 
 /** Potongan kalimat pembuka dari sebuah halaman, untuk disorot di pembaca. */

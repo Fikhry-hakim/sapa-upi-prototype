@@ -2338,6 +2338,9 @@ export const knowledgeBase = [
     escalation:
       "Hubungi staf Program Studi Bisnis Digital atau Balai Bahasa UPI untuk validasi sertifikat bahasa Inggris.",
     ...PPT_EDARAN,
+    // Tanggal materi sosialisasi itu sendiri (Tasikmalaya, 18 September 2025), bukan tanggal edaran yang dimuatnya.
+    updatedAt: "18 September 2025",
+    validPeriod: "Materi sosialisasi 18 September 2025",
   },
   {
     id: "pedoman-ta-jenis-s1",
