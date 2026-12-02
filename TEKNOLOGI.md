@@ -4,7 +4,7 @@ Konteks teknis **SAPA UPI**, asisten informasi akademik untuk Program Studi Bisn
 
 Dokumen ini memisahkan dengan tegas **apa yang sudah jalan dan bisa diverifikasi** dari **apa yang belum ditentukan**, supaya tidak ada yang dianggap selesai padahal belum.
 
-Per 18 November 2026.
+Per 2 Desember 2026.
 
 ---
 
@@ -87,7 +87,7 @@ Pilihan ini disengaja, tetapi ukurannya sudah di batas atas untuk "tanpa framewo
 | Riwayat | `conversations`, `messages` | Riwayat chat, termasuk waktu arsip; hanya terbaca pemiliknya |
 | Berbagi | `shares` | Potret chat yang dibagikan, di bawah token acak 128 bit yang bisa dicabut |
 | Berkas dicari | `seen_documents` | Id dokumen yang pernah dicari tiap akun (tanpa isi pertanyaan) |
-| Dokumen unggahan | `documents`, `passages` (FTS5) | Metadata dan status validasi, teks per halaman |
+| Dokumen | `documents`, `passages` (FTS5) | Metadata dan status validasi; teks per halaman untuk pencarian isi penuh: 404 halaman dari 16 PDF resmi (diisi `worker/index-passages.py`) ditambah halaman dokumen unggahan |
 | Analitik | `events`, `feedback`, `audit_log` | Hasil jawaban (dengan teks pertanyaan bila Improve aktif, tanpa identitas), penilaian singkat, log setiap perubahan admin |
 | Performa dan pengaman | `answer_cache`, `rate_limits` | Cache jawaban 12 jam, penghitung pembatasan laju |
 
@@ -154,11 +154,11 @@ Belum memakai *embedding* atau vector database. Yang dipakai adalah skoring kata
 - **Percakapan nyambung** ([`lib/followup.js`](lib/followup.js)) — pertanyaan lanjutan ("kalau telat gimana?") dicari bersama giliran sebelumnya; pertanyaan yang jelas topiknya dicari sendiri.
 - **Klik angka** — penjelasan satu kalimat dicari lewat isi kalimat itu, dengan topik jawaban yang sedang dibaca didahulukan.
 - **Dokumen terkait** ([`lib/source-set.js`](lib/source-set.js)) — di samping sumber utama, hingga 2 dokumen lain yang skornya dekat atau sepokok ditampilkan sebagai "Dokumen terkait"; kata umum (kriteria, syarat, penilaian) tidak cukup untuk dianggap sepokok.
-- **Dokumen unggahan** — kalau topik kurasi tidak ketemu, Worker mencari halaman dokumen yang sudah divalidasi lewat FTS5.
+- **Isi penuh dokumen (jalur RAG kedua)** — kalau topik kurasi tidak ketemu sama sekali, Worker mencari di teks per halaman lewat FTS5 (`passages`, peringkat BM25) dan memberi maksimal 3 halaman terbaik ke Gemini; kutipan membuka halaman itu dan menyorot kalimat pembukanya. Isinya: teks 404 dari 453 halaman PDF resmi, dibaca dengan `pypdf` oleh `worker/index-passages.py` (halaman tanpa lapisan teks dilewati), ditambah halaman dokumen yang diunggah dan divalidasi pengelola. Kueri FTS (`ftsQuery`) mencari kata dalam bentuk aslinya dan bentuk stemnya (teks dokumen tidak di-stem, jadi hanya stem seperti "mester" tidak akan menemukan "semester") dan membuang kata tanya ("kapan", "berapa"); tiap suku dibungkus tanda kutip dan hanya berisi huruf dan angka, jadi masukan tidak bisa menyisipkan operator FTS. Uji lokal 11 pertanyaan nyata: halaman yang tepat muncul di tiga teratas pada kebanyakan pertanyaan tanggal dan aturan, dengan satu pengecualian ("libur semester ganjil") yang menunjukkan batas pencarian kata kunci.
 
 Isi knowledge base: **88 topik kurasi**, **33 dokumen** (18 resmi berformat PDF, 15 template formulir: 14 DOCX dan 1 PDF), 67 istilah glosarium. Katalog dan halaman kutipan: `data/sources.js`.
 
-Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Tidak akan cukup untuk ratusan halaman PDF** — lihat bagian 11.
+Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Keterbatasan penting:** jalur isi penuh PDF hanya dicoba kalau tidak ada satu pun topik kurasi yang cocok. Topik yang cocok lemah mencegahnya, sehingga pertanyaan yang jawabannya ada di PDF (contoh: "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". Langkah berikutnya yang belum dikerjakan: ikut mencari di halaman PDF saat bukti kurasi lemah. Lihat juga bagian 11.
 
 ---
 
@@ -177,7 +177,8 @@ Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Tidak
 ## 8. Fitur antarmuka
 
 **Chat dan sumber**
-- Jawaban dengan kartu sumber yang membuka PDF di halaman kutipan dengan kalimat disorot, dan "Dokumen terkait".
+- Jawaban dengan kartu sumber yang membuka PDF di halaman kutipan dengan kalimat disorot. Tiap kartu memuat **Identitas, Pemilik, Versi (tanggal pembaruan), dan Masa berlaku** dokumen, dan "Dokumen terkait" untuk dokumen serupa. Kalau dua dokumen berbeda ketentuan (contoh: skor PTESOL minimal 475 pada materi sosialisasi September 2025 dan 400 pada Buku Panduan April 2023), keduanya tampil dan yang terbaru ditandai berlaku.
+- Pertanyaan di luar akademik dijawab dengan penjelasan cakupan layanan (tugas akhir, ujian sidang, kalender akademik, UKT dan cuti, magang), bukan "belum menemukan", dan tanpa mengarahkan ke staf prodi.
 - Nomor penjelasan per kalimat hanya untuk jawaban panjang (≥ 5 kalimat yang layak dijelaskan; kalimat yang hanya berisi tautan tidak diberi nomor).
 - Tombol salin di setiap jawaban; salin dan ubah di setiap pertanyaan sendiri.
 - Tautan di jawaban (termasuk `bit.ly`) bisa langsung diklik.
@@ -185,7 +186,7 @@ Ini cukup untuk knowledge base kecil yang kata kuncinya dikurasi manual. **Tidak
 
 **Berkas dan template**
 - Meminta berkas lewat chat membuka dokumen dari halaman 1 tanpa sorotan, dengan tombol unduh. 15 template formulir (SEM-1 sampai SEM-10 dan lainnya) punya entri kurasi sendiri.
-- Halaman **Berkas** menampilkan yang sudah dicari saja (pengelola: semua); label DOCX berwarna biru, PDF merah.
+- Halaman **Berkas** punya filter Disarankan, Favorit, dan Semua untuk semua pengguna. Untuk pengguna biasa isinya hanya berkas yang sudah dicari (Disarankan = enam yang terakhir dicari); pengelola melihat semua. Favorit tersimpan di browser per perangkat. Label DOCX berwarna biru, PDF merah.
 
 **Riwayat, berbagi, Settings**
 - Riwayat percakapan: cari (tidak termasuk yang diarsipkan), arsip per chat atau semua, hapus, ekspor.
@@ -204,7 +205,7 @@ Satu modul [`owner.js`](owner.js); akses diatur lewat peran di `staff_roles`.
 
 - **Dashboard**: kartu KPI, grafik analitik (tren, distribusi hasil, status dokumen, topik, gangguan teknis, kepuasan), log interaksi dengan filter jenis respons dan kategori (filter dan halaman tidak melempar layar ke atas), ekspor **Excel** (`.xlsx` dengan grafik asli; kolom Waktu berisi **timestamp** Excel jam WIB dengan format `yyyy-mm-dd hh:mm:ss` dan lembar Aktivitas punya tombol filter; dibangun tanpa pustaka di [`lib/xlsx.js`](lib/xlsx.js) dan [`lib/report.js`](lib/report.js)), **CSV** rekap agregat, dan **PDF** lewat dialog cetak.
 - **Metrics**: tabel 10 KPI sesuai Lampiran A (Tabel A.6). KPI yang butuh penilaian manusia tampil "belum dievaluasi", bukan angka rekaan.
-- **Knowledge Base**: daftar dokumen, filter, sakelar RAG, validasi, proses ulang, tandai tidak berlaku, hapus, log audit.
+- **Knowledge Base**: daftar dokumen, filter, sakelar RAG, validasi, proses ulang, **ubah detail** (`POST /admin/documents/:id/details`: nomor, masa berlaku, tanggal berlaku, deskripsi; hanya dokumen unggahan, oleh admin atau pengunggahnya, dicatat di log audit), tandai tidak berlaku, hapus, log audit.
 - **Upload dokumen** — alurnya:
   1. Pilih PDF. Teks dibaca di browser (PDF.js).
   2. Worker (`POST /admin/documents/suggest`) meminta Gemini mengisi nama, kategori, penerbit, nomor surat, tanggal berlaku, periode, dan deskripsi dari teks 3 halaman awal. Yang tidak ada di dokumen dibiarkan kosong; kategori di luar daftar atau tanggal tak sah dikosongkan; isian yang sudah diubah pengelola tidak ditimpa. Isian AI ditandai.
@@ -228,7 +229,18 @@ Keduanya pada tier gratis.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): setiap push dan pull request menjalankan seluruh tes. Push ke `main` yang lulus men-deploy Worker otomatis, **kecuali** mengubah `worker/schema*.sql` (deploy dilewati dengan peringatan; migrasi dijalankan manual lebih dulu) atau secret Cloudflare belum dipasang.
 
-**Pengujian**: **343 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+**Pengujian**: **344 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+
+**Hasil UAT (formulir Google, 22 November 2026).** 32 responden, seluruhnya pengguna (mahasiswa atau dosen); belum ada pengelola yang mengisi, jadi Dashboard, Metrics, dan Knowledge Base belum diuji lewat formulir ini. Kemudahan penggunaan rata-rata **4,45 dari 5**. Dari 14 skenario pengguna hanya dua yang pernah dinilai Gagal (C5 informasi belum tersedia, F4 favorit), masing-masing oleh satu orang. Temuan yang berulang:
+
+| Temuan | Tanggapan |
+|---|---|
+| Sumber dokumen kurang banyak atau kurang lengkap (disebut sekitar sepuluh kali, termasuk kalender akademik) | Jalur RAG isi penuh PDF ditambahkan (bagian 6); dokumen baru dari prodi tetap dibutuhkan |
+| Pertanyaan di luar akademik tidak menjelaskan cakupan, dan malah diarahkan ke staf prodi | Jawaban cakupan layanan ditambahkan |
+| Informasi sumber (versi, masa berlaku) tidak terlihat | Kartu sumber memuat identitas, pemilik, versi, dan masa berlaku |
+| Bingung mencari filter dan cara memfavoritkan; riwayat chat hilang | Filter Disarankan, Favorit, Semua; riwayat kini tersimpan karena login wajib |
+| Referensi lama (skor PTESOL masih 400) | Topik baru dari materi sosialisasi September 2025 (475) |
+| Penilaian jawaban muncul di setiap pesan; jawaban lama; kata kunci tidak terdeteksi; sorotan hanya satu titik; pilihan mode cepat dan mode berpikir | Belum dikerjakan |
 
 ---
 
@@ -239,6 +251,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 | Hal | Status |
 |---|---|
 | **Pencarian semantik (embedding)** | Belum ada. Diperlukan begitu dokumen bertambah banyak. Kandidat: Cloudflare Vectorize. |
+| **Halaman PDF saat bukti kurasi lemah** | Belum ada. Jalur isi penuh PDF hanya aktif bila tidak ada topik kurasi yang cocok; topik yang cocok lemah mencegahnya. Perlu ambang bukti dan cara menampilkan kutipannya yang benar sebelum dinyalakan. |
 | **Penguncian di sisi Worker** | Gerbang login hanya di browser; `/ask` masih bisa dipanggil langsung tanpa token. Perlu pemeriksaan token di Worker kalau ingin benar-benar tertutup. |
 | **Notifikasi email** | Belum ada penyedia email; tab Notifications di Settings disembunyikan. |
 | **Formulir login manual** | Disembunyikan sementara; hanya Google yang tersedia di layar masuk. |
@@ -292,6 +305,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │   ├── wrangler.toml          # konfigurasi dan binding (D1, KV, Workers AI, rate limit)
 │   ├── schema*.sql            # skema dasar dan migrasi
 │   ├── seed*.mjs              # knowledge-base.js / sources.js -> SQL
+│   ├── index-passages.py      # teks per halaman PDF resmi -> tabel passages (FTS5)
 │   ├── check-gemini.mjs       # diagnostik koneksi Gemini (manual)
 │   └── src/
 │       ├── index.js                # HTTP, CORS, rute, alur tanya jawab
@@ -300,7 +314,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │       ├── admin.js, documents.js, events.js, feedback.js
 │       └── history.js, shares.js, seen-documents.js, knowledge-store.js
 ├── .github/workflows/ci.yml   # tes di setiap push, deploy Worker otomatis
-└── tests/                     # 343 pengujian
+└── tests/                     # 344 pengujian
 ```
 
 Sekitar 17.500 baris kode JavaScript, 117 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).

@@ -39,7 +39,7 @@ Kalau Gemini gagal atau lambat, Worker membalas 502 dan browser menampilkan **ja
 **Untuk pengelola** (akun yang punya baris di `staff_roles`)
 - **Dashboard**: kartu KPI, grafik analitik, **Pertanyaan Teratas** (pertanyaan yang paling sering diajukan, dengan dugaan sisi masalahnya: pengguna atau AI dan data), log interaksi dengan filter, ekspor Excel (timestamp asli, filter di lembar Aktivitas, grafik), CSV rekap, dan PDF.
 - **Metrics**: 10 KPI sesuai Lampiran A.
-- **Knowledge Base**: daftar dokumen, validasi, sakelar RAG, proses ulang teks, tandai tidak berlaku, hapus, log audit.
+- **Knowledge Base**: daftar dokumen, validasi, sakelar RAG, proses ulang teks, **ubah detail** (nomor, masa berlaku, tanggal berlaku, deskripsi dokumen unggahan), tandai tidak berlaku, hapus, log audit.
 - **Upload dokumen**: pilih PDF, **AI mengisi** nama, kategori, penerbit, nomor surat, tanggal, periode, dan deskripsi dari isi berkas; wajib melalui **pratinjau** (halaman 1, isian, cuplikan isi) sebelum dikirim. Dokumen baru berstatus *Menunggu Validasi* dan belum dipakai menjawab.
 - Pengelola melihat semua berkas dan bisa membatasi pertanyaan pada satu dokumen (tombol **+**).
 
@@ -55,7 +55,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (343 tes, tanpa dependensi):
+Menjalankan pengujian (344 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -162,6 +162,16 @@ cd worker && npx wrangler d1 execute sapa-upi-kb --remote --command "INSERT INTO
 
 Peran: `upload`, `review`, `admin`. Hanya `upload` dan `admin` yang boleh mengunggah dokumen.
 
+### Mengindeks isi PDF resmi
+
+```bash
+pip install pypdf
+python3 worker/index-passages.py > worker/passages.sql
+cd worker && npx wrangler d1 execute sapa-upi-kb --remote --file=passages.sql
+```
+
+Skrip membaca teks tiap halaman `dokumen/*.pdf` dan menghapus baris lama tiap dokumen sebelum memasukkan yang baru, jadi aman diulang setelah PDF berubah. Halaman tanpa lapisan teks (gambar pindaian) dilewati; Buku Magang dan Panduan Bebas Pustaka seluruhnya berupa gambar, dan slide PPT sosialisasi hanya sebagian, sehingga isinya hanya ada lewat topik kurasi. `passages.sql` dihasilkan dan tidak di-commit.
+
 ## Cara retrieval memilih topik
 
 Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
@@ -171,11 +181,12 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 - **Stemming imbuhan** Indonesia, dan **glosarium** (`lib/glossary.js`) yang menambahkan singkatan atau kepanjangannya (TPTA, SKPI, SIMKATMAWA, dospem...).
 - **Cakupan pertanyaan**: topik yang menjawab seluruh pertanyaan menang atas yang hanya cocok di satu kata. Kalau beberapa topik sama kuat, pembaca diminta memilih.
 - **Dokumen terkait** (`lib/source-set.js`): dokumen lain dengan topik berperingkat dekat atau pokok sama (bukan sekadar kata umum seperti "kriteria") ditampilkan terpisah dari sumber utama.
-- **Dokumen unggahan**: kalau topik kurasi tidak ketemu, Worker mencari di halaman dokumen unggahan yang sudah divalidasi lewat FTS5.
+- **Isi penuh dokumen (jalur RAG kedua)**: kalau tidak ada topik kurasi yang cocok sama sekali, Worker mencari di teks per halaman dokumen lewat FTS5 (tabel `passages`) dan memberi halaman terbaik ke Gemini. Tabelnya berisi teks 404 halaman dari 16 PDF resmi (diisi oleh `worker/index-passages.py`, lihat di bawah) ditambah halaman dokumen yang diunggah pengelola. Kueri mencari kata dalam bentuk aslinya dan bentuk stemnya, tanpa kata tanya seperti "kapan" dan "berapa".
 
 ## Batasan
 
-- Pencarian memakai kata kunci, belum semantik (*embedding*). Cukup untuk 88 topik; tidak untuk ratusan halaman PDF.
+- Pencarian memakai kata kunci, belum semantik (*embedding*). Cukup untuk 88 topik, tetapi kata yang berbeda dari teks dokumen bisa meleset.
+- **Jalur isi penuh PDF hanya dicoba kalau tidak ada topik kurasi yang cocok sama sekali.** Kalau ada topik yang cocok lemah, Worker memakainya dan tidak mencari di halaman PDF, sehingga jawaban yang sebenarnya ada di PDF (misalnya "berapa jam satu SKS", Peraturan Rektor 38 hal. 18) bisa dijawab "belum menemukan". Memakai halaman PDF juga saat bukti kurasi lemah adalah langkah berikutnya yang belum dikerjakan.
 - Jawaban belum dievaluasi tenaga akademik dan bukan keputusan resmi. Keputusan resmi tetap pada program studi.
 - Belum ada integrasi SIAKAD, dan itu disengaja.
 - Gerbang login hanya di sisi browser; endpoint tanya di Worker masih bisa dipanggil langsung tanpa token.
@@ -204,10 +215,10 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 │                   # doc-request, clarify, chat-engine, docx-preview, i18n, settings-*,
 │                   # charts, report, xlsx, followup, suggest, ...
 ├── worker/
-│   ├── wrangler.toml, schema*.sql, seed*.mjs, check-gemini.mjs
+│   ├── wrangler.toml, schema*.sql, seed*.mjs, index-passages.py, check-gemini.mjs
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 343 pengujian (node:test)
+├── tests/          # 344 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```
