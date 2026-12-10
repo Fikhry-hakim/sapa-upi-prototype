@@ -4,7 +4,7 @@ Konteks teknis **SAPA UPI**, asisten informasi akademik untuk Program Studi Bisn
 
 Dokumen ini memisahkan dengan tegas **apa yang sudah jalan dan bisa diverifikasi** dari **apa yang belum ditentukan**, supaya tidak ada yang dianggap selesai padahal belum.
 
-Per 2 Desember 2026.
+Per 10 Desember 2026.
 
 ---
 
@@ -70,7 +70,7 @@ Kalau Worker tidak terjangkau, browser menjawab dari pencocokan kata kunci lokal
 
 **Dependensi runtime: nol.** `package.json` tidak punya `dependencies` maupun `devDependencies`; pengujian memakai `node:test` bawaan Node. Pembuat berkas `.xlsx` dan pembaca DOCX ditulis sendiri tanpa pustaka.
 
-Pilihan ini disengaja, tetapi ukurannya sudah di batas atas untuk "tanpa framework": `app.js` sekitar 2.900 baris, `owner.js` 1.900, `settings.js` 850, `viewer.js` 640, murni JavaScript tanpa tipe (lihat bagian 11).
+Pilihan ini disengaja, tetapi ukurannya sudah di batas atas untuk "tanpa framework": `app.js` sekitar 2.900 baris, `owner.js` 1.400, `lib/dashboard-view.js` 800 (tampilan Dashboard yang dipakai bersama), `settings.js` 850, `viewer.js` 640, murni JavaScript tanpa tipe (lihat bagian 11).
 
 **Content-Security-Policy** di `index.html` membatasi skrip ke situs sendiri dan cdnjs, gambar ke situs sendiri, `data:` dan `blob:`. Teks dari dokumen dan model selalu dirender sebagai teks (`textContent`), tidak sebagai HTML.
 
@@ -78,7 +78,7 @@ Pilihan ini disengaja, tetapi ukurannya sudah di batas atas untuk "tanpa framewo
 
 ## 4. Database
 
-**Cloudflare D1** (SQLite terkelola), nama database `sapa-upi-kb`. **18 tabel**, ditambah satu tabel virtual FTS5 (`passages`).
+**Cloudflare D1** (SQLite terkelola), nama database `sapa-upi-kb`. **18 tabel aplikasi**, satu tabel virtual FTS5 (`passages`), dan dua tabel sisa demo lama (`entries_v1_demo`, `entry_lists_v1_demo`) yang tidak dipakai kode dan aman dihapus.
 
 | Kelompok | Tabel | Isi |
 |---|---|---|
@@ -235,7 +235,7 @@ Keduanya pada tier gratis.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): setiap push dan pull request menjalankan seluruh tes. Push ke `main` yang lulus men-deploy Worker otomatis, **kecuali** mengubah `worker/schema*.sql` (deploy dilewati dengan peringatan; migrasi dijalankan manual lebih dulu) atau secret Cloudflare belum dipasang.
 
-**Pengujian**: **363 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+**Pengujian**: **369 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
 
 **Hasil UAT (formulir Google, 22 November 2026).** 32 responden, seluruhnya pengguna (mahasiswa atau dosen); belum ada pengelola yang mengisi, jadi Dashboard, Metrics, dan Knowledge Base belum diuji lewat formulir ini. Kemudahan penggunaan rata-rata **4,45 dari 5**. Dari 14 skenario pengguna hanya dua yang pernah dinilai Gagal (C5 informasi belum tersedia, F4 favorit), masing-masing oleh satu orang. Temuan yang berulang:
 
@@ -292,7 +292,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 ├── app.js                     # antarmuka pengguna (~2.900 baris)
 ├── dashboard.html, public-dashboard.js, dashboard.css   # dashboard publik tanpa login
 │   (kartu Dashboard dipakai bersama owner.js: lib/dashboard-view.js)
-├── owner.js                   # halaman pengelola (~1.900 baris)
+├── owner.js                   # halaman pengelola (~1.400 baris)
 ├── settings.js                # halaman Settings (~850 baris)
 ├── viewer.js                  # pembaca PDF dan DOCX di panel samping
 ├── config.js, theme-init.js   # alamat Worker, tema awal tanpa kilas
@@ -307,7 +307,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │   ├── chat-engine.js, suggest.js                         # jawaban cadangan dan saran
 │   ├── docx-preview.js                                    # pembaca DOCX
 │   ├── i18n.js, i18n-owner.js, settings-id.js, settings-prefs.js
-│   └── charts.js, report.js, xlsx.js, versions.js, recorder.js
+│   └── charts.js, dashboard-view.js, report.js, xlsx.js, versions.js, recorder.js
 ├── worker/
 │   ├── wrangler.toml          # konfigurasi dan binding (D1, KV, Workers AI, rate limit)
 │   ├── schema*.sql            # skema dasar dan migrasi
@@ -322,7 +322,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │       ├── admin.js, documents.js, events.js, feedback.js
 │       └── history.js, shares.js, seen-documents.js, knowledge-store.js, public-dashboard.js
 ├── .github/workflows/ci.yml   # tes di setiap push, deploy Worker otomatis
-└── tests/                     # 363 pengujian
+└── tests/                     # 369 pengujian
 ```
 
-Sekitar 17.500 baris kode JavaScript, 117 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).
+Sekitar 18.700 baris kode JavaScript (tanpa tes) dan 4.800 baris tes, 130 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).

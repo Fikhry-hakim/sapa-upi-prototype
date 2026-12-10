@@ -67,7 +67,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (363 tes, tanpa dependensi):
+Menjalankan pengujian (369 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -244,12 +244,12 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 ├── assets/         # maskot, ikon, font, sampul dokumen
 ├── lib/            # kode murni dipakai browser dan Worker: search, glossary, source-set,
 │                   # doc-request, clarify, chat-engine, docx-preview, i18n, settings-*,
-│                   # charts, report, xlsx, followup, suggest, ...
+│                   # charts, dashboard-view, report, xlsx, followup, suggest, ...
 ├── worker/
 │   ├── wrangler.toml, schema*.sql, seed*.mjs, index-passages.py, check-gemini.mjs
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 363 pengujian (node:test)
+├── tests/          # 369 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```
