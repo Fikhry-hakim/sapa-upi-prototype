@@ -8,21 +8,15 @@
 
 import {
   DASHBOARD_ICONS,
-  OUTCOME,
-  SOURCE_STATE,
-  analyticsGrid,
-  chartRow,
+  dashboardBody,
+  dashboardControls,
   formatPercent,
-  kpiGrid,
   make,
   nf,
   pf,
-  rangePick,
-  sourceCard,
   stackLabels,
-  topQuestionsCard,
+  wibParts,
 } from "./lib/dashboard-view.js";
-import { buildDashboardWorkbook, buildRecapCsv } from "./lib/report.js";
 import { matchesLoosely } from "./lib/search.js";
 import { versionInfo, versionLabel } from "./lib/versions.js";
 import { loadPdfJs } from "./viewer.js";
@@ -50,23 +44,6 @@ function icon(name) {
   return span;
 }
 
-
-/** Waktu WIB dari kolom `at` (UTC, 'YYYY-MM-DD HH:MM:SS'). */
-function wibParts(value) {
-  const date = new Date(`${String(value).replace(" ", "T")}Z`);
-  const zone = { timeZone: "Asia/Jakarta" };
-  const day = (d) => d.toLocaleDateString("en-CA", zone);
-  const now = new Date();
-  const yesterday = new Date(now.getTime() - 86_400_000);
-
-  let label;
-  if (day(date) === day(now)) label = "Hari ini";
-  else if (day(date) === day(yesterday)) label = "Kemarin";
-  else label = date.toLocaleDateString("id-ID", { ...zone, day: "numeric", month: "short" });
-
-  const time = date.toLocaleTimeString("id-ID", { ...zone, hour: "2-digit", minute: "2-digit", hour12: false });
-  return { time: `${time.replace(".", ":")} WIB`, label };
-}
 
 /**
  * Dropdown yang bisa diketik sambil mencari, pengganti <select> biasa untuk
@@ -292,379 +269,38 @@ export function createOwner({ api, getAccount, showToast, openViewer, authHeader
 
   function draw(root, overview, interactions, topQuestions = null) {
     root.replaceChildren();
-    const s = overview.summary;
-
-    /* --- kepala + kontrol --- */
     const head = pageHeader(root, "Ringkasan Dashboard", "dashboard-title");
-    const controls = make("div", "owner-controls");
-
-    const refresh = make("button", "icon-btn");
-    refresh.type = "button";
-    refresh.setAttribute("aria-label", "Muat ulang data");
-    refresh.append(icon("refresh"));
-    refresh.addEventListener("click", () => renderDashboard(root));
-
-    const segmented = make("div", "segmented");
-    segmented.setAttribute("role", "group");
-    segmented.setAttribute("aria-label", "Rentang waktu");
-    for (const [id, label] of [["harian", "Harian"], ["mingguan", "Mingguan"], ["bulanan", "Bulanan"], ["rentang", "Rentang"]]) {
-      const button = make("button", id === dashboard.range ? "is-active" : "", label);
-      button.type = "button";
-      button.addEventListener("click", () => {
-        dashboard.range = id;
-        dashboard.page = 1;
-        renderDashboard(root);
-      });
-      segmented.append(button);
-    }
-
-    const exportWrap = make("div", "menu-anchor export-anchor");
-    const exportButton = make("button", "btn-primary");
-    exportButton.type = "button";
-    exportButton.setAttribute("aria-haspopup", "menu");
-    exportButton.setAttribute("aria-expanded", "false");
-    exportButton.append(icon("export"), "Export Laporan");
-    const exportMenu = make("div", "pop-menu export-menu");
-    exportMenu.setAttribute("role", "menu");
-    exportMenu.hidden = true;
-    for (const [label, hint, run] of [
-      ["Excel (.xlsx)", "Dashboard, grafik, dan seluruh aktivitas", () => exportReport(overview)],
-      ["CSV", "Data rekapitulasi agregat per periode", () => exportCsv(overview)],
-      ["PDF", "Ringkasan kinerja layanan (dialog cetak)", () => exportPdf(overview)],
-    ]) {
-      const item = make("button", "export-item");
-      item.type = "button";
-      item.setAttribute("role", "menuitem");
-      item.append(make("strong", "", label), make("small", "", hint));
-      item.addEventListener("click", () => {
-        exportMenu.hidden = true;
-        exportButton.setAttribute("aria-expanded", "false");
-        run();
-      });
-      exportMenu.append(item);
-    }
-    exportButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      exportMenu.hidden = !exportMenu.hidden;
-      exportButton.setAttribute("aria-expanded", String(!exportMenu.hidden));
-    });
-    document.addEventListener(
-      "click",
-      () => {
-        exportMenu.hidden = true;
-        exportButton.setAttribute("aria-expanded", "false");
-      },
-      { once: true },
-    );
-    exportWrap.append(exportButton, exportMenu);
-
-    controls.append(refresh, segmented, exportWrap);
-    head.append(controls);
-
-    if (dashboard.range === "rentang") {
-      root.append(
-        rangePick(dashboard, (from, to) => {
-          dashboard.from = from;
-          dashboard.to = to;
+    head.append(
+      dashboardControls({
+        state: dashboard,
+        overview,
+        onRange: (id) => {
+          dashboard.range = id;
+          dashboard.page = 1;
           renderDashboard(root);
-        }, showToast),
-      );
-    }
-
-    if (s.truncated) {
-      root.append(make("p", "owner-note", "Periode ini memuat lebih dari 20.000 interaksi; angka dihitung dari 20.000 interaksi paling awal. Persempit rentang waktu untuk hasil yang utuh."));
-    }
-
-    /* --- kartu angka, grafik, analitik, pertanyaan teratas, dan kondisi sumber: modul bersama dengan dashboard publik --- */
-    root.append(kpiGrid(s, overview.documents));
-    root.append(chartRow(s));
-    root.append(analyticsGrid(s, overview.feedback));
-    root.append(topQuestionsCard(topQuestions));
-    root.append(sourceCard(overview.documents, { onManage: () => document.getElementById("nav-kb").click() }));
-
-    /* --- aktivitas --- */
-    root.append(activityCard(root, overview, interactions));
-  }
-
-  function activityCard(root, overview, interactions) {
-    const wrap = make("section", "panel-card");
-    const head = make("div", "panel-card-head");
-    const text = make("div");
-    text.append(make("h2", "", "Aktivitas Interaksi Terakhir"), make("p", "", "Log penanganan percakapan mahasiswa. Teks pertanyaan hanya tercatat bila pengguna mengaktifkan Improve SAPA UPI, tanpa identitas."));
-    head.append(text);
-
-    const chips = make("div", "chips");
-    const totals = overview.totals;
-    for (const [value, label, count] of [
-      [null, "Semua", totals.all],
-      ["berbasis_sumber", "Berbasis Sumber", totals.berbasis_sumber],
-      ["klarifikasi", "Klarifikasi", totals.klarifikasi],
-      ["bukti_terbatas", "Bukti Terbatas", totals.bukti_terbatas],
-      ["di_luar_cakupan", "Di Luar Cakupan", totals.di_luar_cakupan],
-      ["gangguan_teknis", "Gangguan", totals.gangguan_teknis],
-    ]) {
-      const chip = make("button", `chip${dashboard.outcome === value ? " is-active" : ""}`, `${label} (${nf.format(count)})`);
-      chip.type = "button";
-      chip.addEventListener("click", () => {
-        dashboard.outcome = value;
-        dashboard.page = 1;
-        refreshInPlace(root);
-      });
-      chips.append(chip);
-    }
-    head.append(chips);
-
-    // Filter "Kategori Pertanyaan": topik yang tercatat pada periode ini.
-    const topics = overview.summary.topics ?? [];
-    if (topics.length || dashboard.category) {
-      const category = make("select", "select");
-      category.setAttribute("aria-label", "Filter kategori pertanyaan");
-      const names = [...new Set([...topics.map((t) => t.category), ...(dashboard.category ? [dashboard.category] : [])])];
-      for (const [value, label] of [["", "Semua Kategori"], ...names.map((n) => [n, n])]) {
-        const option = make("option", "", label);
-        option.value = value;
-        option.selected = value === dashboard.category;
-        category.append(option);
-      }
-      category.addEventListener("change", () => {
-        dashboard.category = category.value;
-        dashboard.page = 1;
-        refreshInPlace(root);
-      });
-      head.append(category);
-    }
-    wrap.append(head);
-
-    if (!interactions.rows.length) {
-      wrap.append(emptyState(totals.all ? "Tidak ada interaksi untuk filter ini." : "Belum ada interaksi tercatat. Angka akan muncul setelah mahasiswa mulai bertanya."));
-      return wrap;
-    }
-
-    const table = make("table", "owner-table");
-    const thead = document.createElement("thead");
-    const headRow = document.createElement("tr");
-    for (const column of ["ID Interaksi", "Waktu", "Kategori Pertanyaan", "Hasil Respons", "Ketersediaan Referensi", "Durasi", "Status"]) {
-      headRow.append(make("th", "", column));
-    }
-    thead.append(headRow);
-
-    const tbody = document.createElement("tbody");
-    for (const row of interactions.rows) {
-      const tr = document.createElement("tr");
-      const when = wibParts(row.at);
-      const timeCell = make("td");
-      timeCell.append(make("span", "", when.time), make("small", "", when.label));
-      const outcomeCell = make("td");
-      const pill = make("span", `outcome-pill outcome-${row.outcome}`, OUTCOME[row.outcome]?.label ?? row.outcome);
-      outcomeCell.append(pill);
-
-      const categoryCell = make("td");
-      categoryCell.append(make("span", "", row.category ?? "—"));
-      if (row.question) categoryCell.append(make("small", "row-question", row.question));
-
-      const referenceCell = make("td", "reference-cell");
-      referenceCell.textContent = row.documentId ? `${row.documentId.replaceAll("-", " ")}${row.page ? ` • hal. ${row.page}` : ""}` : "—";
-
-      const statusCell = make("td");
-      statusCell.append(make("span", `status-pill ${row.ok ? "ok" : "bad"}`, row.ok ? "Berhasil" : "Gagal RAG"));
-
-      tr.append(
-        make("td", "interaction-id", row.code),
-        timeCell,
-        categoryCell,
-        outcomeCell,
-        referenceCell,
-        make("td", "", row.durationMs ? `${(row.durationMs / 1000).toFixed(1)}s` : "—"),
-        statusCell,
-      );
-      tbody.append(tr);
-    }
-    stackLabels(thead, tbody);
-    table.append(thead, tbody);
-    const scroll = make("div", "table-scroll");
-    scroll.append(table);
-    wrap.append(scroll);
-
-    const pages = Math.max(1, Math.ceil(interactions.total / interactions.size));
-    const foot = make("div", "table-foot");
-    foot.append(make("span", "", `Menampilkan ${interactions.rows.length} dari ${nf.format(interactions.total)} interaksi`));
-    const pager = make("div", "pager");
-    const go = (label, page, disabled, active) => {
-      const button = make("button", active ? "is-active" : "", label);
-      button.type = "button";
-      button.disabled = disabled;
-      button.addEventListener("click", () => {
-        dashboard.page = page;
-        refreshInPlace(root);
-      });
-      pager.append(button);
-    };
-    go("Sebelumnya", Math.max(1, interactions.page - 1), interactions.page <= 1);
-    for (let p = Math.max(1, interactions.page - 1); p <= Math.min(pages, Math.max(3, interactions.page + 1)); p += 1) {
-      go(String(p), p, false, p === interactions.page);
-    }
-    go("Selanjutnya", Math.min(pages, interactions.page + 1), interactions.page >= pages);
-    foot.append(pager);
-    wrap.append(foot);
-    return wrap;
-  }
-
-  const exportedAtLabel = () =>
-    new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
-
-  function download(blob, name) {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = name;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
-
-  const today = () => new Date().toISOString().slice(0, 10);
-
-  function exportCsv(overview) {
-    const csv = buildRecapCsv({
-      summary: overview.summary,
-      documents: overview.documents,
-      outcomes: OUTCOME,
-      exportedAt: exportedAtLabel(),
-    });
-    download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `rekapitulasi-sapa-upi-${today()}.csv`);
-    showToast("Rekapitulasi CSV diunduh.");
-  }
-
-  /** Ringkasan kinerja untuk dicetak atau disimpan sebagai PDF lewat dialog cetak. */
-  function exportPdf(overview) {
-    const win = window.open("", "_blank");
-    if (!win) return showToast("Browser memblokir jendela cetak. Izinkan pop-up untuk situs ini.");
-    const s = overview.summary;
-    const docs = overview.documents;
-    const d = win.document;
-    d.title = `Ringkasan Kinerja Layanan SAPA UPI - ${today()}`;
-
-    const style = d.createElement("style");
-    style.textContent = `
-      body{font:12px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;color:#111827;margin:28px}
-      h1{font-size:20px;margin:0 0 4px} h2{font-size:13px;margin:22px 0 8px}
-      .sub{color:#6b7280;margin:0 0 16px}
-      table{width:100%;border-collapse:collapse} th,td{padding:6px 8px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:top}
-      th{background:#b91c2c;color:#fff;font-size:10px;letter-spacing:.04em}
-      .bar{height:8px;border-radius:4px;display:inline-block;vertical-align:middle}
-      .note{color:#6b7280;font-size:11px;margin-top:18px}
-      @media print{@page{margin:14mm}}`;
-    d.head.append(style);
-
-    const el = (tag, text, className) => {
-      const node = d.createElement(tag);
-      if (text !== undefined) node.textContent = text;
-      if (className) node.className = className;
-      return node;
-    };
-    const table = (head, rows) => {
-      const t = d.createElement("table");
-      const tr = d.createElement("tr");
-      for (const h of head) tr.append(el("th", h));
-      const thead = d.createElement("thead");
-      thead.append(tr);
-      const tbody = d.createElement("tbody");
-      for (const cells of rows) {
-        const row = d.createElement("tr");
-        for (const cell of cells) {
-          const td = d.createElement("td");
-          if (cell instanceof win.Node) td.append(cell);
-          else td.textContent = cell;
-          row.append(td);
-        }
-        tbody.append(row);
-      }
-      t.append(thead, tbody);
-      return t;
-    };
-
-    const seconds = (ms) => (ms === null || ms === undefined ? "—" : `${(ms / 1000).toFixed(1).replace(".", ",")} detik`);
-    d.body.append(
-      el("h1", "Ringkasan Kinerja Layanan SAPA UPI"),
-      el("p", `${s.label} • diekspor ${exportedAtLabel()} • Program Studi Bisnis Digital, UPI Kampus Tasikmalaya`, "sub"),
-      el("h2", "Indikator utama"),
-      table(
-        ["INDIKATOR", "NILAI"],
-        [
-          ["Total interaksi", nf.format(s.total)],
-          ["Proporsi jawaban berbasis sumber", formatPercent(s.percents.berbasis_sumber)],
-          ["Tingkat keterbatasan bukti", formatPercent(s.percents.bukti_terbatas)],
-          ["Tingkat klarifikasi", formatPercent(s.percents.klarifikasi)],
-          ["Tingkat kegagalan teknis", formatPercent(s.percents.gangguan_teknis)],
-          ["Rata-rata waktu penyelesaian", seconds(s.durationMs.average)],
-          ["Tingkat kesiapan sumber", `${formatPercent(docs.readiness)} (${docs.ready} dari ${docs.total} dokumen)`],
-        ],
-      ),
-      el("h2", "Distribusi hasil respons"),
-      table(
-        ["HASIL", "JUMLAH", "PROPORSI"],
-        Object.keys(OUTCOME).map((key) => {
-          const bar = el("span", "", "bar");
-          bar.style.width = `${Math.max(2, s.percents[key])}px`;
-          bar.style.background = OUTCOME[key].color;
-          const cell = d.createElement("span");
-          cell.append(bar, ` ${formatPercent(s.percents[key])}`);
-          return [OUTCOME[key].label, nf.format(s.counts[key]), cell];
-        }),
-      ),
-      el("h2", "Tren per periode"),
-      table(["PERIODE", "INTERAKSI"], s.series.map((p) => [p.label, nf.format(p.total)])),
-      el("h2", "Kondisi sumber informasi"),
-      table(
-        ["STATUS", "JUMLAH VERSI"],
-        SOURCE_STATE.map((source) => [source.label, nf.format(docs[source.key] ?? 0)]),
-      ),
-      el(
-        "p",
-        "Laporan agregat ini tidak memuat identitas pengguna maupun isi pertanyaan. Kesesuaian jawaban dan ketepatan referensi belum dievaluasi dan tidak ditampilkan sebagai hasil.",
-        "note",
-      ),
+        },
+        onRefresh: () => renderDashboard(root),
+        fetchInteractions: (page, size) => api(`/admin/interactions?page=${page}&size=${size}`),
+        notify: showToast,
+      }),
     );
-    win.focus();
-    // Beri waktu font dan tata letak selesai sebelum dialog cetak muncul.
-    setTimeout(() => win.print(), 300);
-  }
-
-  const EXPORT_PAGE = 50;
-  const EXPORT_MAX_PAGES = 20; // 1.000 interaksi terbaru sudah cukup untuk satu laporan
-
-  async function allInteractions() {
-    const rows = [];
-    for (let page = 1; page <= EXPORT_MAX_PAGES; page += 1) {
-      const chunk = await api(`/admin/interactions?page=${page}&size=${EXPORT_PAGE}`);
-      rows.push(...chunk.rows);
-      if (rows.length >= chunk.total || !chunk.rows.length) break;
-    }
-    return rows;
-  }
-
-  async function exportReport(overview) {
-    showToast("Menyiapkan laporan Excel...");
-    let rows = [];
-    try {
-      rows = await allInteractions();
-    } catch (error) {
-      showToast("Rincian aktivitas gagal diambil; laporan hanya memuat ringkasan.");
-    }
-
-    const bytes = buildDashboardWorkbook({
-      summary: overview.summary,
-      documents: overview.documents,
-      interactions: rows,
-      outcomes: OUTCOME,
-      sources: SOURCE_STATE,
-      exportedAt: new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }),
-      wib: wibParts,
-    });
-
-    download(
-      new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-      `laporan-sapa-upi-${today()}.xlsx`,
+    // Isi halamannya digambar oleh modul yang sama dengan dashboard publik (lib/dashboard-view.js).
+    root.append(
+      ...dashboardBody({
+        overview,
+        interactions,
+        topQuestions,
+        state: dashboard,
+        onChange: (patch) => {
+          Object.assign(dashboard, patch);
+          // Rentang tanggal baru mengubah semua angka; filter dan halaman tabel hanya memuat ulang tabelnya di tempat.
+          if ("from" in patch) renderDashboard(root);
+          else refreshInPlace(root);
+        },
+        onManage: () => document.getElementById("nav-kb").click(),
+        notify: showToast,
+      }),
     );
-    showToast("Laporan Excel diunduh.");
   }
 
   /* ============================================================

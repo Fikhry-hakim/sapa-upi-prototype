@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { MAX_PUBLIC_SPAN_MS, PUBLIC_RANGES, handlePublicDashboard, publicDocuments, publicFeedback, publicQuestionSides, publicSummary, publicWindow } from "../worker/src/public-dashboard.js";
+import { MAX_PUBLIC_SPAN_MS, PUBLIC_RANGES, handlePublicDashboard, publicDocuments, publicFeedback, publicInteractions, publicSummary, publicTopQuestions, publicTotals, publicWindow } from "../worker/src/public-dashboard.js";
 
 const KEYS = ["berbasis_sumber", "klarifikasi", "bukti_terbatas", "di_luar_cakupan", "gangguan_teknis"];
 const zero = () => Object.fromEntries(KEYS.map((key) => [key, 0]));
@@ -88,16 +88,39 @@ test("a custom date range is honoured when valid and short, and falls back to a 
   assert.equal(publicWindow(new URLSearchParams("range=tidak-ada"), now).range, "mingguan");
 });
 
-test("the question split leaves only counts: never a question text", () => {
-  const out = publicQuestionSides({
+test("top questions keep only the chosen fields: the sanitized text and counts, never an identity", () => {
+  const out = publicTopQuestions({
     recorded: 60,
     unique: 5,
     sides: { terjawab: 34, pengguna: 14, ai_data: 12, rahasia: 99 },
-    questions: [{ question: "apa nim saya 2208123456", total: 3 }],
+    questions: [{ question: "apa syarat sidang", total: 3, counts: { ...zero(), berbasis_sumber: 3 }, side: "terjawab", userId: "u1", email: "a@upi.edu", ip: "1.2.3.4" }],
   });
-  assert.deepEqual(out, { recorded: 60, sides: { terjawab: 34, pengguna: 14, ai_data: 12 } });
-  assert.ok(!JSON.stringify(out).includes("nim"));
-  assert.equal(publicQuestionSides(null), null);
+  assert.deepEqual(out.sides, { terjawab: 34, pengguna: 14, ai_data: 12 });
+  assert.deepEqual(Object.keys(out.questions[0]).sort(), ["counts", "question", "side", "total"]);
+  const text = JSON.stringify(out);
+  for (const leaked of ["u1", "a@upi.edu", "1.2.3.4", "rahasia"]) assert.ok(!text.includes(leaked), `leaked: ${leaked}`);
+  assert.equal(publicTopQuestions(null), null);
+  assert.equal(publicTopQuestions({ recorded: 1, questions: [{ question: "x", total: 1, counts: zero(), side: "bukan-sisi" }] }).questions[0].side, "terjawab");
+});
+
+test("an interaction row leaves with the chosen columns only", () => {
+  const out = publicInteractions({
+    total: 604,
+    page: 1,
+    size: 5,
+    rows: [{ code: "INT-2026-0626", at: "2026-12-10 09:39:00", outcome: "di_luar_cakupan", category: null, documentId: null, page: null, durationMs: 5300, question: "Bagaimana cara membuat paspor", ok: true, source: "llm", signedIn: 1, userId: "u1", ip: "1.2.3.4", entry_id: "x" }],
+  });
+  assert.deepEqual(Object.keys(out.rows[0]).sort(), ["at", "category", "code", "documentId", "durationMs", "ok", "outcome", "page", "question"]);
+  const text = JSON.stringify(out);
+  for (const leaked of ["llm", "signedIn", "u1", "1.2.3.4", "entry_id"]) assert.ok(!text.includes(leaked), `leaked: ${leaked}`);
+  assert.equal(out.total, 604);
+  assert.equal(publicInteractions({ rows: [{ code: "x", outcome: "tidak-dikenal" }] }).rows[0].outcome, "gangguan_teknis");
+});
+
+test("the outcome totals on the filter chips are plain counts", () => {
+  assert.deepEqual(publicTotals({ all: 604, berbasis_sumber: 342, klarifikasi: 107, bukti_terbatas: 40, di_luar_cakupan: 68, gangguan_teknis: 47, email: "a@upi.edu" }), {
+    all: 604, berbasis_sumber: 342, klarifikasi: 107, bukti_terbatas: 40, di_luar_cakupan: 68, gangguan_teknis: 47,
+  });
 });
 
 test("the page is standalone: it loads no app or admin code and keeps the strict CSP", async () => {
@@ -107,28 +130,29 @@ test("the page is standalone: it loads no app or admin code and keeps the strict
   assert.match(html, /script-src 'self'(?![^"]*cdnjs)/);
   assert.match(html, /form-action 'none'/);
   assert.ok(!/from "\.\/(app|owner|settings|viewer)\.js"/.test(code), "no application imports");
-  assert.match(code, /\/public\/dashboard\?\$\{query\}/);
+  assert.match(code, /\/public\/dashboard\?\$\{periodQuery\(\)\}/);
   assert.match(code, /new URLSearchParams\(\{ range: state\.range \}\)/);
   assert.ok(!/authHeaders|Authorization|localStorage\.getItem\("sapa-upi/.test(code), "never sends a session token");
 });
 
-test("the public page and the account dashboard draw the same cards from one module", async () => {
+test("the public page and the account dashboard draw the whole page from one module", async () => {
   const shared = await readFile(new URL("../lib/dashboard-view.js", import.meta.url), "utf8");
   const owner = await readFile(new URL("../owner.js", import.meta.url), "utf8");
   const publicPage = await readFile(new URL("../public-dashboard.js", import.meta.url), "utf8");
-  for (const fn of ["kpiGrid", "chartRow", "analyticsGrid", "sourceCard", "topQuestionsCard", "trendCard", "donutCard", "rangePick"]) {
+  for (const fn of ["dashboardControls", "dashboardBody", "kpiGrid", "chartRow", "analyticsGrid", "sourceCard", "topQuestionsCard", "activityCard", "exportMenu", "trendCard", "donutCard", "rangePick"]) {
     assert.match(shared, new RegExp(`export function ${fn}\\(`), `shared module exports ${fn}`);
   }
-  // Tidak ada salinan lokal yang bisa menyimpang: keduanya mengimpor dari modul bersama.
   for (const [name, code] of [["owner.js", owner], ["public-dashboard.js", publicPage]]) {
     assert.match(code, /from "\.\/lib\/dashboard-view\.js"/, `${name} imports the shared module`);
-    for (const fn of ["trendCard", "donutCard", "kpiGrid", "statCard"]) assert.ok(!new RegExp(`function ${fn}\\(`).test(code), `${name} must not redefine ${fn}`);
+    for (const fn of ["trendCard", "donutCard", "kpiGrid", "statCard", "activityCard", "exportReport", "exportCsv", "exportPdf"]) {
+      assert.ok(!new RegExp(`function ${fn}\\(`).test(code), `${name} must not redefine ${fn}`);
+    }
+    assert.ok(code.includes("dashboardControls(") && code.includes("dashboardBody("), `${name} draws through dashboardControls and dashboardBody`);
   }
-  // Halaman publik memakai persis urutan kartu yang sama, termasuk kartu penilaian dan pertanyaan teratas.
-  for (const call of ["kpiGrid(", "chartRow(", "analyticsGrid(", "topQuestionsCard(", "sourceCard("]) {
-    assert.ok(owner.includes(call) && publicPage.includes(call), call);
-  }
-  // Teks pertanyaan dan aksi pengelola tidak ikut ke halaman publik.
-  assert.match(publicPage, /detail: false/);
-  assert.ok(!/onManage|exportReport|activityCard/.test(publicPage));
+});
+
+test("the public page never reaches an admin route and sends no token", async () => {
+  const publicPage = await readFile(new URL("../public-dashboard.js", import.meta.url), "utf8");
+  assert.ok(!/\/admin\//.test(publicPage), "no admin routes");
+  assert.ok(/\/public\/interactions/.test(publicPage) && /\/public\/dashboard/.test(publicPage));
 });
