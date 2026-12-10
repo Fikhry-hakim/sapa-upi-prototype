@@ -5300,7 +5300,8 @@ button.ref-chip:hover {
   overflow-wrap: anywhere;
   font-weight: 600;
 }
-.breakdown-cell {
+/* Sel tabel tidak boleh diubah menjadi flex: baris tabel kehilangan garis dan tinggi yang sejajar. Pil ada di dalam div. */
+.breakdown-list {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;

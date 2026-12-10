@@ -10,10 +10,12 @@
 
 import { documentStats, listDocuments } from "./documents.js";
 import { feedbackSummary } from "./feedback.js";
-import { summarize, windowFor } from "./events.js";
+import { summarize, topQuestions, windowFor } from "./events.js";
 import { clientKey, hit } from "./rate-limit.js";
 
-export const PUBLIC_RANGES = ["harian", "mingguan", "bulanan"];
+export const PUBLIC_RANGES = ["harian", "mingguan", "bulanan", "rentang"];
+/** Rentang tanggal yang boleh diminta publik; lebih panjang dari ini dianggap tidak sah. */
+export const MAX_PUBLIC_SPAN_MS = 400 * 86_400_000;
 const PER_MINUTE = 60;
 
 const number = (value) => (Number.isFinite(value) ? value : 0);
@@ -56,6 +58,24 @@ export function publicFeedback(feedback) {
   };
 }
 
+/**
+ * Pembagian sisi masalah (terjawab, pengguna, AI dan data) dari pertanyaan yang teksnya tercatat. Hanya jumlahnya:
+ * daftar pertanyaan, yang memuat teks, tidak ikut keluar dari fungsi ini.
+ */
+export function publicQuestionSides(result) {
+  if (!result) return null;
+  return { recorded: number(result.recorded), sides: counts(result.sides, ["terjawab", "pengguna", "ai_data"]) };
+}
+
+/** Periode yang diminta: rentang tanggal dipakai bila sah dan tidak terlalu panjang, selain itu satu minggu. */
+export function publicWindow(searchParams, now = Date.now()) {
+  const asked = searchParams.get("range");
+  const range = PUBLIC_RANGES.includes(asked) ? asked : "mingguan";
+  if (range !== "rentang") return windowFor(range, now);
+  const window = windowFor("rentang", now, searchParams.get("from"), searchParams.get("to"));
+  return window.range === "rentang" && window.end - window.start <= MAX_PUBLIC_SPAN_MS ? window : windowFor("mingguan", now);
+}
+
 export async function handlePublicDashboard(request, env, cors, json) {
   if (env.PUBLIC_DASHBOARD_ENABLED === "false") {
     return json({ error: "Dashboard publik dimatikan" }, { status: 404, headers: cors });
@@ -66,14 +86,14 @@ export async function handlePublicDashboard(request, env, cors, json) {
     return json({ error: "Terlalu banyak permintaan." }, { status: 429, headers: { ...cors, "Retry-After": String(limited.retryAfter) } });
   }
 
-  const asked = new URL(request.url).searchParams.get("range");
-  const range = PUBLIC_RANGES.includes(asked) ? asked : "mingguan";
-  const window = windowFor(range, Date.now());
+  const window = publicWindow(new URL(request.url).searchParams);
 
-  const [summary, docs, feedback] = await Promise.all([
+  const [summary, docs, feedback, questions] = await Promise.all([
     summarize(db, window),
     listDocuments(db),
     feedbackSummary(db, window).catch(() => null),
+    // Kolom question baru ada setelah migrasi schema-question.sql; sebelum itu bagian ini kosong.
+    topQuestions(db, window).catch(() => null),
   ]);
 
   return json(
@@ -82,6 +102,7 @@ export async function handlePublicDashboard(request, env, cors, json) {
       summary: publicSummary(summary),
       documents: publicDocuments(documentStats(docs)),
       feedback: publicFeedback(feedback),
+      questions: publicQuestionSides(questions),
     },
     // Boleh disimpan sebentar oleh browser dan Cloudflare: angka agregat, dan melindungi D1 dari muat ulang berulang.
     { headers: { ...cors, "Cache-Control": "public, max-age=60" } },

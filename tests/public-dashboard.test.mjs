@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { PUBLIC_RANGES, handlePublicDashboard, publicDocuments, publicFeedback, publicSummary } from "../worker/src/public-dashboard.js";
+import { MAX_PUBLIC_SPAN_MS, PUBLIC_RANGES, handlePublicDashboard, publicDocuments, publicFeedback, publicQuestionSides, publicSummary, publicWindow } from "../worker/src/public-dashboard.js";
 
 const KEYS = ["berbasis_sumber", "klarifikasi", "bukti_terbatas", "di_luar_cakupan", "gangguan_teknis"];
 const zero = () => Object.fromEntries(KEYS.map((key) => [key, 0]));
@@ -74,8 +74,30 @@ test("the public dashboard can be switched off without a deploy of code", async 
   assert.equal(response.status, 404);
 });
 
-test("only the three public ranges are accepted", () => {
-  assert.deepEqual(PUBLIC_RANGES, ["harian", "mingguan", "bulanan"]);
+test("the public ranges match the ones on the account dashboard", () => {
+  assert.deepEqual(PUBLIC_RANGES, ["harian", "mingguan", "bulanan", "rentang"]);
+});
+
+test("a custom date range is honoured when valid and short, and falls back to a week otherwise", () => {
+  const now = Date.parse("2026-12-10T05:00:00Z");
+  const ok = publicWindow(new URLSearchParams("range=rentang&from=2026-11-01&to=2026-11-15"), now);
+  assert.equal(ok.range, "rentang");
+  assert.ok(ok.end - ok.start <= MAX_PUBLIC_SPAN_MS);
+  assert.equal(publicWindow(new URLSearchParams("range=rentang&from=bukan&to=tanggal"), now).range, "mingguan");
+  assert.equal(publicWindow(new URLSearchParams("range=rentang&from=2026-12-10&to=2026-11-01"), now).range, "mingguan");
+  assert.equal(publicWindow(new URLSearchParams("range=tidak-ada"), now).range, "mingguan");
+});
+
+test("the question split leaves only counts: never a question text", () => {
+  const out = publicQuestionSides({
+    recorded: 60,
+    unique: 5,
+    sides: { terjawab: 34, pengguna: 14, ai_data: 12, rahasia: 99 },
+    questions: [{ question: "apa nim saya 2208123456", total: 3 }],
+  });
+  assert.deepEqual(out, { recorded: 60, sides: { terjawab: 34, pengguna: 14, ai_data: 12 } });
+  assert.ok(!JSON.stringify(out).includes("nim"));
+  assert.equal(publicQuestionSides(null), null);
 });
 
 test("the page is standalone: it loads no app or admin code and keeps the strict CSP", async () => {
@@ -85,6 +107,28 @@ test("the page is standalone: it loads no app or admin code and keeps the strict
   assert.match(html, /script-src 'self'(?![^"]*cdnjs)/);
   assert.match(html, /form-action 'none'/);
   assert.ok(!/from "\.\/(app|owner|settings|viewer)\.js"/.test(code), "no application imports");
-  assert.match(code, /\/public\/dashboard\?range=/);
+  assert.match(code, /\/public\/dashboard\?\$\{query\}/);
+  assert.match(code, /new URLSearchParams\(\{ range: state\.range \}\)/);
   assert.ok(!/authHeaders|Authorization|localStorage\.getItem\("sapa-upi/.test(code), "never sends a session token");
+});
+
+test("the public page and the account dashboard draw the same cards from one module", async () => {
+  const shared = await readFile(new URL("../lib/dashboard-view.js", import.meta.url), "utf8");
+  const owner = await readFile(new URL("../owner.js", import.meta.url), "utf8");
+  const publicPage = await readFile(new URL("../public-dashboard.js", import.meta.url), "utf8");
+  for (const fn of ["kpiGrid", "chartRow", "analyticsGrid", "sourceCard", "topQuestionsCard", "trendCard", "donutCard", "rangePick"]) {
+    assert.match(shared, new RegExp(`export function ${fn}\\(`), `shared module exports ${fn}`);
+  }
+  // Tidak ada salinan lokal yang bisa menyimpang: keduanya mengimpor dari modul bersama.
+  for (const [name, code] of [["owner.js", owner], ["public-dashboard.js", publicPage]]) {
+    assert.match(code, /from "\.\/lib\/dashboard-view\.js"/, `${name} imports the shared module`);
+    for (const fn of ["trendCard", "donutCard", "kpiGrid", "statCard"]) assert.ok(!new RegExp(`function ${fn}\\(`).test(code), `${name} must not redefine ${fn}`);
+  }
+  // Halaman publik memakai persis urutan kartu yang sama, termasuk kartu penilaian dan pertanyaan teratas.
+  for (const call of ["kpiGrid(", "chartRow(", "analyticsGrid(", "topQuestionsCard(", "sourceCard("]) {
+    assert.ok(owner.includes(call) && publicPage.includes(call), call);
+  }
+  // Teks pertanyaan dan aksi pengelola tidak ikut ke halaman publik.
+  assert.match(publicPage, /detail: false/);
+  assert.ok(!/onManage|exportReport|activityCard/.test(publicPage));
 });

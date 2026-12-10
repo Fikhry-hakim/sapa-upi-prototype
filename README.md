@@ -46,10 +46,10 @@ Kalau Gemini gagal atau lambat, Worker membalas 502 dan browser menampilkan **ja
 
 ## Dashboard publik
 
-Halaman mandiri **`dashboard.html`** menampilkan ringkasan layanan tanpa login: kartu KPI, tren, distribusi hasil, waktu respons, topik, penilaian pengguna, dan kondisi dokumen sumber, dengan pilihan Harian, Mingguan, dan Bulanan. Alamatnya: https://fikhry-hakim.github.io/sapa-upi-prototype/dashboard.html
+Halaman mandiri **`dashboard.html`** menampilkan ringkasan layanan tanpa login: kartu KPI, tren, distribusi hasil, waktu respons, topik, penilaian pengguna, kondisi dokumen sumber, hasil evaluasi, dan pembagian sisi masalah pertanyaan (pengguna atau AI dan data), dengan pilihan Harian, Mingguan, Bulanan, dan Rentang tanggal (maksimal 90 hari). Tampilannya **sama dengan Dashboard di akun pengelola** karena keduanya digambar oleh satu modul (`lib/dashboard-view.js`); yang tidak ikut hanya yang bersifat pribadi atau aksi pengelola: daftar teks pertanyaan teratas, log interaksi, ekspor laporan, dan tautan Kelola Basis Pengetahuan. Alamatnya: https://fikhry-hakim.github.io/sapa-upi-prototype/dashboard.html
 
 - **Hanya angka agregat.** Datanya dari `GET /public/dashboard` di Worker, yang menyusun jawaban dari daftar kolom yang dipilih satu per satu (`worker/src/public-dashboard.js`): tidak ada teks pertanyaan, log per interaksi, email, nama, atau id akun. Ada tes yang mengotori ringkasan dengan kolom sensitif dan memastikan tidak ada yang keluar.
-- **Terpisah dari aplikasi.** Halaman memuat `public-dashboard.js` saja (bukan `app.js` atau `owner.js`), tanpa mengirim token sesi.
+- **Terpisah dari aplikasi, tetapi satu tampilan.** Halaman memuat `public-dashboard.js` dan `lib/dashboard-view.js` saja (bukan `app.js` atau `owner.js`), tanpa mengirim token sesi. Kartu dan grafik tidak punya salinan terpisah di halaman publik, jadi tidak bisa menyimpang dari Dashboard akun; ada tes yang menjaganya.
 - **Hemat dan aman.** Respons boleh di-cache 60 detik, dibatasi 60 permintaan per menit per klien, dan halaman memuat ulang sendiri tiap menit.
 - **Bisa dimatikan seketika:** ubah `PUBLIC_DASHBOARD_ENABLED = "false"` di `worker/wrangler.toml` lalu `npx wrangler deploy`; halaman akan menampilkan bahwa dashboard dimatikan.
 
@@ -233,6 +233,7 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 ├── index.html, style.css, config.js, theme-init.js
 ├── app.js          # antarmuka: chat, berkas, riwayat, bagikan, login
 ├── dashboard.html, public-dashboard.js, dashboard.css   # dashboard publik tanpa login
+│   (kartu dan grafik Dashboard dipakai bersama owner.js lewat lib/dashboard-view.js)
 ├── owner.js        # pengelola: Dashboard, Metrics, Knowledge Base, Upload
 ├── settings.js     # halaman Settings
 ├── viewer.js       # pembaca PDF dan DOCX di panel samping
