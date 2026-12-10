@@ -44,6 +44,15 @@ Kalau Gemini gagal atau lambat, Worker membalas 502 dan browser menampilkan **ja
 - **Upload dokumen**: pilih PDF, **AI mengisi** nama, kategori, penerbit, nomor surat, tanggal, periode, dan deskripsi dari isi berkas; wajib melalui **pratinjau** (halaman 1, isian, cuplikan isi) sebelum dikirim. Dokumen baru berstatus *Menunggu Validasi* dan belum dipakai menjawab.
 - Pengelola melihat semua berkas dan bisa membatasi pertanyaan pada satu dokumen (tombol **+**).
 
+## Dashboard publik
+
+Halaman mandiri **`dashboard.html`** menampilkan ringkasan layanan tanpa login: kartu KPI, tren, distribusi hasil, waktu respons, topik, penilaian pengguna, dan kondisi dokumen sumber, dengan pilihan Harian, Mingguan, dan Bulanan. Alamatnya: https://fikhry-hakim.github.io/sapa-upi-prototype/dashboard.html
+
+- **Hanya angka agregat.** Datanya dari `GET /public/dashboard` di Worker, yang menyusun jawaban dari daftar kolom yang dipilih satu per satu (`worker/src/public-dashboard.js`): tidak ada teks pertanyaan, log per interaksi, email, nama, atau id akun. Ada tes yang mengotori ringkasan dengan kolom sensitif dan memastikan tidak ada yang keluar.
+- **Terpisah dari aplikasi.** Halaman memuat `public-dashboard.js` saja (bukan `app.js` atau `owner.js`), tanpa mengirim token sesi.
+- **Hemat dan aman.** Respons boleh di-cache 60 detik, dibatasi 60 permintaan per menit per klien, dan halaman memuat ulang sendiri tiap menit.
+- **Bisa dimatikan seketika:** ubah `PUBLIC_DASHBOARD_ENABLED = "false"` di `worker/wrangler.toml` lalu `npx wrangler deploy`; halaman akan menampilkan bahwa dashboard dimatikan.
+
 ## Menjalankan secara lokal
 
 ```bash
@@ -56,7 +65,7 @@ Halaman punya Content-Security-Policy lewat `<meta>` di `index.html`. Kalau mena
 
 Dari `localhost` aplikasi tidak bisa memanggil API produksi (CORS hanya mengizinkan origin GitHub Pages), jadi di sana gerbang login tidak dipasang dan jawaban datang dari pencocokan lokal. Untuk menguji terhadap API, tambahkan `http://localhost:4173` sementara ke `ALLOWED_ORIGINS`, deploy, dan buang lagi sesudahnya.
 
-Menjalankan pengujian (358 tes, tanpa dependensi):
+Menjalankan pengujian (363 tes, tanpa dependensi):
 
 ```bash
 npm test
@@ -223,6 +232,7 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 .
 ├── index.html, style.css, config.js, theme-init.js
 ├── app.js          # antarmuka: chat, berkas, riwayat, bagikan, login
+├── dashboard.html, public-dashboard.js, dashboard.css   # dashboard publik tanpa login
 ├── owner.js        # pengelola: Dashboard, Metrics, Knowledge Base, Upload
 ├── settings.js     # halaman Settings
 ├── viewer.js       # pembaca PDF dan DOCX di panel samping
@@ -237,6 +247,6 @@ Pencocokan kata kunci biasa gampang salah pilih, jadi `lib/search.js` memakai:
 │   └── src/        # index (rute), gemini, auth, google-oidc, admin, documents,
 │                   # document-suggest, events, history, shares, seen-documents,
 │                   # answer-cache, feedback, transcribe, rate-limit, knowledge-store
-├── tests/          # 358 pengujian (node:test)
+├── tests/          # 363 pengujian (node:test)
 └── .github/workflows/ci.yml
 ```

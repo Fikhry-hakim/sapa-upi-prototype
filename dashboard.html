@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      Dashboard publik SAPA UPI: halaman mandiri, tanpa login. Memuat angka agregat dari satu endpoint publik
+      (tanpa teks pertanyaan atau identitas pengguna). CSP sama ketatnya dengan halaman utama.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://sapa-upi-api.sapa-upi.workers.dev; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <title>Dashboard SAPA UPI</title>
+    <meta name="description" content="Ringkasan publik penggunaan SAPA UPI: jumlah pertanyaan, hasil jawaban, waktu respons, dan kesiapan dokumen sumber." />
+    <link rel="icon" href="./favicon.ico" />
+    <link rel="preload" href="./assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script src="./theme-init.js"></script>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./dashboard.css" />
+  </head>
+  <body class="public-body">
+    <div class="view-owner public-view">
+      <main class="owner-page" id="public-root" aria-live="polite">
+        <p class="owner-empty">Memuat dashboard…</p>
+      </main>
+    </div>
+    <script type="module" src="./public-dashboard.js"></script>
+  </body>
+</html>

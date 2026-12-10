@@ -41,6 +41,7 @@ import { answerCacheKey, readCachedAnswer, writeCachedAnswer } from "./answer-ca
 import { handleTranscribe } from "./transcribe.js";
 import { indexPassages, semanticPassages } from "./vectors.js";
 import { isOutOfScopeAnswer } from "../../lib/chat-engine.js";
+import { handlePublicDashboard } from "./public-dashboard.js";
 import { clientKey, hit } from "./rate-limit.js";
 import { allowedDomains, consumeState, exchangeCode, isAllowedEmail, startLogin } from "./google-oidc.js";
 import {
@@ -830,6 +831,7 @@ export default {
     if (path.startsWith("/share/")) return handlePublicShare(request, env, cors, path);
     if (path.startsWith("/admin/")) return handleAdmin(request, env, cors, path, ctx);
     if (path === "/documents" && request.method === "GET") return handlePublicDocuments(request, env, cors);
+    if (path === "/public/dashboard" && request.method === "GET") return handlePublicDashboard(request, env, cors, json);
 
     const file = /^\/files\/([\w-]+)$/.exec(path);
     if (file && request.method === "GET") return handleFile(request, env, cors, file[1]);

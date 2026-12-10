@@ -15,6 +15,8 @@ AI_FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
 # Cadangan Workers AI mati secara bawaan: model 8B ini kadang menjawab "tidak ada informasi" padahal
 # ada di kutipan, lebih buruk daripada jawaban kurasi yang ditampilkan browser saat Gemini gagal.
 AI_FALLBACK_ENABLED = "false"
+# Dashboard publik (dashboard.html): angka agregat tanpa teks pertanyaan atau identitas. "false" mematikannya seketika.
+PUBLIC_DASHBOARD_ENABLED = "true"
 
 
 # Origin yang boleh memanggil API ini (dipisah koma).

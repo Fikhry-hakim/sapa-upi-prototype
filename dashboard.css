@@ -1,0 +1,76 @@
+/* Dashboard publik: halaman mandiri, bukan bagian dari kerangka aplikasi (sidebar). */
+.public-body {
+  overflow: hidden;
+}
+.public-view {
+  height: 100vh;
+  height: 100dvh;
+}
+.public-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.public-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: auto;
+}
+.public-brand img {
+  width: 40px;
+  height: 40px;
+}
+.public-brand h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.public-brand p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.public-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.public-link {
+  height: 34px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.public-link:hover {
+  border-color: var(--red-line);
+  color: var(--red);
+}
+.public-foot {
+  margin: 8px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.public-error {
+  padding: 18px;
+  border: 1px solid var(--red-line);
+  border-radius: 12px;
+  background: var(--red-soft);
+  color: var(--red-dark);
+}
+@media (max-width: 760px) {
+  .public-brand h1 {
+    font-size: 19px;
+  }
+}

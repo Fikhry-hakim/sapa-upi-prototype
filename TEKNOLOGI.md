@@ -216,6 +216,7 @@ Satu modul [`owner.js`](owner.js); akses diatur lewat peran di `staff_roles`.
   3. **Pratinjau wajib**: halaman 1 sebagai gambar, semua isian, cuplikan isi, dan metode penyimpanan.
   4. "Upload & kirim ke validasi" mengirim ke `POST /admin/documents`, lalu berkas ke `PUT /admin/documents/:id/file` (Cloudflare KV). Dokumen berstatus *Menunggu Validasi* dan tidak dipakai menjawab sampai divalidasi.
   Tiga metode: **Dokumen Baru**, **Gabungkan Terkait**, **Perbarui Versi** (versi lama otomatis Tidak Berlaku saat versi baru divalidasi).
+- **Dashboard publik** (`dashboard.html`, `public-dashboard.js`, `dashboard.css`): halaman mandiri tanpa login di GitHub Pages yang memuat angka agregat dari `GET /public/dashboard` (`worker/src/public-dashboard.js`). Jawaban endpoint disusun dari daftar kolom yang dipilih satu per satu (`publicSummary`, `publicDocuments`, `publicFeedback`), bukan hasil kueri apa adanya, sehingga teks pertanyaan, log per interaksi, email, dan id akun tidak mungkin ikut keluar, dan kolom baru di ringkasan admin tidak bocor otomatis; ada tes yang menjaganya. Hanya rentang harian, mingguan, dan bulanan (tanpa rentang tanggal bebas). Dibatasi 60 permintaan per menit per klien, di-cache 60 detik (`Cache-Control: public`), dan dimatikan lewat `PUBLIC_DASHBOARD_ENABLED = "false"`. Halaman tidak memuat `app.js` atau `owner.js`, tidak mengirim token, dan memakai CSP yang sama ketatnya (tanpa skrip eksternal). Topik yang dihitung adalah judul topik kurasi yang memang sudah tampil di jawaban.
 - **Penilaian jawaban**: tombol Kurang/Cukup/Baik di bawah jawaban, anonim, masuk kartu Kepuasan Pengguna.
 
 ---
@@ -234,7 +235,7 @@ Keduanya pada tier gratis.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): setiap push dan pull request menjalankan seluruh tes. Push ke `main` yang lulus men-deploy Worker otomatis, **kecuali** mengubah `worker/schema*.sql` (deploy dilewati dengan peringatan; migrasi dijalankan manual lebih dulu) atau secret Cloudflare belum dipasang.
 
-**Pengujian**: **358 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
+**Pengujian**: **363 pengujian**, seluruhnya lulus (`npm test`, `node --test`, tanpa framework pihak ketiga). Mencakup skoring retrieval dan glosarium, penyusunan prompt dan parsing respons Gemini beserta hedging dan anggaran waktu, cache jawaban, pembuat `.xlsx` (termasuk timestamp dan filter), pembaca DOCX, permintaan berkas dan katalog, sumber terkait, isian otomatis unggah, tautan bagikan, berkas yang sudah dicari, pembatasan laju dan penguncian login, hash kata sandi, dan struktur halaman. Beberapa tes mengunci keputusan produk: gagal bila ada tombol tanpa perilaku, bila identitas mahasiswa palsu muncul, bila KPI yang butuh evaluasi manusia menampilkan angka, bila kontak saat tidak bisa menjawab menunjuk ke dosen, atau bila fungsi global tertimpa variabel lokal.
 
 **Hasil UAT (formulir Google, 22 November 2026).** 32 responden, seluruhnya pengguna (mahasiswa atau dosen); belum ada pengelola yang mengisi, jadi Dashboard, Metrics, dan Knowledge Base belum diuji lewat formulir ini. Kemudahan penggunaan rata-rata **4,45 dari 5**. Dari 14 skenario pengguna hanya dua yang pernah dinilai Gagal (C5 informasi belum tersedia, F4 favorit), masing-masing oleh satu orang. Temuan yang berulang:
 
@@ -289,6 +290,7 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 .
 ├── index.html, style.css      # kerangka dan gaya
 ├── app.js                     # antarmuka pengguna (~2.900 baris)
+├── dashboard.html, public-dashboard.js, dashboard.css   # dashboard publik tanpa login
 ├── owner.js                   # halaman pengelola (~1.900 baris)
 ├── settings.js                # halaman Settings (~850 baris)
 ├── viewer.js                  # pembaca PDF dan DOCX di panel samping
@@ -317,9 +319,9 @@ Bagian ini sama pentingnya dengan yang di atas. Jangan dianggap sudah selesai:
 │       ├── gemini.js, answer-cache.js, document-suggest.js, transcribe.js, vectors.js
 │       ├── auth.js, google-oidc.js, password.js, rate-limit.js
 │       ├── admin.js, documents.js, events.js, feedback.js
-│       └── history.js, shares.js, seen-documents.js, knowledge-store.js
+│       └── history.js, shares.js, seen-documents.js, knowledge-store.js, public-dashboard.js
 ├── .github/workflows/ci.yml   # tes di setiap push, deploy Worker otomatis
-└── tests/                     # 358 pengujian
+└── tests/                     # 363 pengujian
 ```
 
 Sekitar 17.500 baris kode JavaScript, 117 commit. Cara menjalankan dan mengoperasikan proyek ada di [`README.md`](README.md).
