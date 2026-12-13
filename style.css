@@ -3942,6 +3942,8 @@ button.ref-chip:hover {
 
 .upload-col {
   display: grid;
+  /* Tanpa ini nama berkas yang panjang melebarkan kolom dan menimpa isian di sebelahnya. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-content: start;
 }
